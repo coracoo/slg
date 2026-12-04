@@ -109,3 +109,7 @@ docker compose exec -T api node dist/scripts/season.js status
 Linux.do 可选：在原 `.env` 追加 `LINUXDO_CLIENT_ID`、`LINUXDO_CLIENT_SECRET`、`LINUXDO_REDIRECT_URI`，沿用 `FRONTEND_URL`；多站点可追加 `LINUXDO_SITES`。不配置则关闭，不需要为本次同步申请 OAuth。回调为实际站点的 `/auth/linuxdo/callback`，不得缓存；具体字段见上游后端 README。
 
 此次仅做静态合并和远端只读核对，未运行测试、类型检查、构建或部署；NAS 升级由用户决定，未操作 NAS 或数据库。
+
+### 战报和事件保留
+
+自托管默认保留现有战报与事件，不自动清理。只有在 `.env` 明确设置 `SELFHOST_REPORT_RETENTION_ENABLED=true` 时，才启用上游超过 7 天的清理。开启前请确认备份和保留需求。

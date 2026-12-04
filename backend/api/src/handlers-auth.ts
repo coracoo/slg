@@ -6,6 +6,16 @@
 import { registerPasswordAccount, validPasswordSignupInput } from './password-signup';
 import { EventType, Op, type InitiatorRole } from '../../common/src/protocol';
 import { sanitizeAgentModelInput } from '../../common/src/agent-models';
+import {
+  agentConnLimitFor,
+  AGENT_REPLACED_CLOSE_CODE,
+  AGENT_REPLACED_REASON,
+  countedAgents,
+  pickAgentsToReplace,
+  pickPlayersToReplace,
+  PLAYER_REPLACED_CLOSE_CODE,
+  PLAYER_REPLACED_REASON,
+} from './agent-conn-limit';
 import { findAgentTokenByToken, touchAgentToken } from './agent-token';
 import { issueSessionToken, loginWithPassword, resolveSessionToken, revokeSession } from './auth';
 import type { ConnInfo, ConnectionRegistry } from './connections';
@@ -165,6 +175,16 @@ async function completeLogin(
   seq: number | undefined,
   success: LoginSuccess,
 ): Promise<void> {
+  // v124（AISLG-288）：Agent 已满且账号处于防互踢冷却期 → 拒绝本次 Agent 登录，不踢人、不绑定
+  const agentLimit = success.role === 'agent' ? await agentConnLimitFor(ctx.pool, success.account.id) : 0;
+  if (
+    success.role === 'agent' &&
+    countedAgents(ctx.registry.connectionsOf(success.account.id)).length >= agentLimit &&
+    ctx.registry.agentKicks.inCooldown(success.account.id)
+  ) {
+    respondError(ctx.registry, conn, op, seq, 'AGENT_CONN_LIMIT');
+    return;
+  }
   // v65（AISLG-134）：新赛季第一次登录惰性加入（建主城、授新手保护）。在绑定连接之前做：失败则整次登录报错、连接保持未登录
   const seasonJoin = await enterCurrentSeason(ctx.pool, success.account.id);
   const wasAgentOnline = success.role === 'agent' && ctx.registry.agentConnections(success.account.id).length > 0;
@@ -175,12 +195,15 @@ async function completeLogin(
   // v66（AISLG-181）：登录算活跃（联盟盟主不活跃判断）；AISLG-236 起 Agent 登录同样算，失败不影响登录
   touchActive(ctx.pool, [success.account.id]).catch(() => undefined);
   if (success.role === 'agent') {
+    replaceExcessAgents(ctx.registry, conn, success.account.id, agentLimit);
     await recordAgentPresence(ctx, success.account.id, EventType.AGENT_CONNECTED);
     recordAgentModelLogin(ctx.pool, success.account.id, success.agentModel);
     const isAgentOnline = ctx.registry.agentConnections(success.account.id).length > 0;
     if (isAgentOnline !== wasAgentOnline) {
       pushAgentStatus(ctx, success.account.id, isAgentOnline);
     }
+  } else {
+    replaceOlderPlayers(ctx.registry, conn, success.account.id);
   }
   respondOk(ctx.registry, conn, op, seq, {
     accountId: success.account.id,
@@ -192,6 +215,23 @@ async function completeLogin(
     docNotice: success.role === 'agent' ? docNoticeFor(success.docVersion) : null,
     season: { id: seasonJoin.season.id, endsAt: seasonJoin.season.endAt.toISOString() },
   });
+}
+
+/** v124（AISLG-288）：新 Agent 绑定后超出上限，按登录时刻关掉最早的 Agent（4004），并计入防互踢计数 */
+function replaceExcessAgents(registry: ConnectionRegistry, fresh: ConnInfo, accountId: string, limit: number): void {
+  for (const victim of pickAgentsToReplace(registry.connectionsOf(accountId), fresh, limit)) {
+    victim.replaced = true;
+    registry.agentKicks.recordKick(accountId);
+    victim.socket.close(AGENT_REPLACED_CLOSE_CODE, AGENT_REPLACED_REASON);
+  }
+}
+
+/** v125（AISLG-289）：网页（玩家）连接每账号只留 1 条，新登录的绑定后关掉其余网页连接（4005） */
+function replaceOlderPlayers(registry: ConnectionRegistry, fresh: ConnInfo, accountId: string): void {
+  for (const victim of pickPlayersToReplace(registry.connectionsOf(accountId), fresh)) {
+    victim.replaced = true;
+    victim.socket.close(PLAYER_REPLACED_CLOSE_CODE, PLAYER_REPLACED_REASON);
+  }
 }
 
 export async function handleLogout(

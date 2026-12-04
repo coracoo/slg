@@ -157,7 +157,7 @@ const TOPBAR = {
    *  v38（AISLG-122）起被玩家攻破 / 被抢同样进入免战（4 小时基准） */
   truceLeft: (left: string) => `免战中 · 剩 ${left}`,
   truceHint: '城被攻破 / 被抢后的免战期：免战结束前玩家和 NPC 都不能再打这座城',
-  /** 新手保护徽标（v38 AISLG-122）：注册 3 天或官府 5 级先到为准 */
+  /** 新手保护徽标（v38 AISLG-122）：注册 3 天或官府 8 级先到为准 */
   newbieLeft: (left: string) => `新手保护 · 剩 ${left}`,
   newbieHint: '新手保护期内别人不能侦察 / 攻击你；你去侦察或攻击其他玩家会立即失效',
   /** 主动免战徽标与按钮（v38 AISLG-122）：每周一次免费、12 小时 */
@@ -905,6 +905,12 @@ const SESSION = {
   reconnected: '已重新连接',
   tokenLost: '登录凭证已丢失，请重新登录',
   sessionExpired: '登录状态已过期，请重新登录',
+  reconnectGaveUp: '连接失败：多次自动重连均未成功，已停止重连，请检查网络后点「重试」',
+  reconnectFailedTitle: '连接失败',
+  reconnectRetry: '重试',
+  replacedElsewhere: '这个账号已在别处打开了网页，本页已断开。点「重新连接」可回到这里（另一处会被断开）',
+  replacedTitle: '账号已在别处登录',
+  replacedRetry: '重新连接',
   loginSuccess: '以玩家身份登录成功',
   autoLoginSuccess: (username: string) => `已用保存的登录状态自动登录（${username}）`,
   autoLoginFailed: (message: string) => `自动登录失败：${message}`,

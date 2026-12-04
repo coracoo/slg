@@ -42,6 +42,7 @@ import {
   type SeasonPushData,
   type PushAllianceStateData,
   type PushAllianceMarkData,
+  PLAYER_REPLACED_CLOSE_CODE,
 } from '../api/protocol';
 import { buildErrorText, formatClock, loginErrorText, renameErrorText, toSessionEvent } from '../api/mapping';
 import { useAccountSecurity, type AccountSecurity } from './useAccountSecurity';
@@ -94,17 +95,23 @@ import { useRedeemSession, type RedeemSession } from './redeemSession';
 import { takeTopupReturn } from './topupReturn';
 import { useMoveCitySession, type MoveCitySession } from './moveCitySession';
 import { clearExplorationReports, pushExplorationReport, type ExplorationReport } from './explorationReport';
+import { track, trackOncePerAccount } from '../analytics';
+import { hasEverConnectedAgent } from './newcomerGuide';
+import { ReconnectBackoff } from './reconnectBackoff';
 
-/** 断线自动重连间隔（毫秒） */
-const RECONNECT_DELAY_MS = 3000;
 /** 推送触发按需查询的防抖间隔（毫秒） */
 const SYNC_DEBOUNCE_MS = 300;
 /** 在线时的定期状态刷新（毫秒）：资源随产量持续增长，服务端不推送产量变化 */
 const AUTO_REFRESH_MS = 10_000;
 /** 事件分页大小：首屏条数，也是「加载更早」每页条数 */
 const EVENTS_PAGE_SIZE = 10;
+/** 注册判定的新号窗口（AISLG-278）：账号创建时间距今 ≤ 10 分钟，才算「本次登录就是注册」 */
+const SIGNUP_WINDOW_MS = 10 * 60 * 1000;
   /** 本地事件窗口上限（服务端 + 本地合计）：超出丢弃最早条目，更早历史仍可按需翻页重拉 */
   const MAX_EVENTS = 200;
+
+/** 登录方式（AISLG-278 的 method 数据键）：只上报方法名，不带账号信息 */
+type LoginMethod = 'google' | 'github' | 'linuxdo' | 'wechat' | 'password';
 
 export type ConnectionStatus = 'idle' | 'connecting' | 'online' | 'reconnecting';
 
@@ -119,6 +126,12 @@ export interface GameSession {
   account: AccountInfo | null;
   connection: ConnectionStatus;
   loginBusy: boolean;
+  /** 自动重连连续失败达上限后为 true（AISLG-283）：界面提示「连接失败」并给「重试」按钮 */
+  reconnectGaveUp: boolean;
+  /** v125（AISLG-289）：本页的连接被同账号新的网页登录顶替（close 4005），已停止自动重连 */
+  replacedElsewhere: boolean;
+  /** 用户点「重试」：重新计数并立即重连 */
+  retryReconnect: () => void;
   loginError: string | null;
   loginErrorCode?: string | null;
   loginWithMapp?: () => Promise<void>;
@@ -281,6 +294,8 @@ export function useGameSession(): GameSession {
   const [booting, setBooting] = useState(false);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [connection, setConnection] = useState<ConnectionStatus>('idle');
+  const [reconnectGaveUp, setReconnectGaveUp] = useState(false);
+  const [replacedElsewhere, setReplacedElsewhere] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginErrorCode, setLoginErrorCode] = useState<string | null>(null);
@@ -311,12 +326,19 @@ export function useGameSession(): GameSession {
   const olderCursorRef = useRef<number | null>(null);
   const logoutIntentRef = useRef(false);
   const reconnectTimerRef = useRef<number | null>(null);
+  // 断线重连的退避状态（AISLG-283）与「一次重连尝试进行中」标记
+  const backoffRef = useRef(new ReconnectBackoff());
+  const reconnectingNowRef = useRef(false);
   const syncTimerRef = useRef<number | null>(null);
   const aliveRef = useRef(true);
   // GitHub 授权回跳的绑定 / 失败结果（v45）：登录成功后作为本地事件补显（见 tokenLogin）
   const oauthNoticeRef = useRef<string | null>(null);
   /** 本次启动是否从充值付款页回跳（v108，AISLG-251）：登录成功后提示一次 */
   const topupReturnRef = useRef(false);
+  /** 本次主动登录的方式（AISLG-278）：login_ok 之后用它判定 signup_ok；令牌自动恢复会话不设置 */
+  const pendingSignupMethodRef = useRef<LoginMethod | null>(null);
+  /** 上一次看到的 Agent 信息（AISLG-278）：agent_connected 判定「agentOnline 由 false 变 true」 */
+  const prevAgentRef = useRef<AgentInfoView | null>(null);
   // 「最新回调」桥：让连接关闭回调与重连定时器引用每次渲染后的函数而不产生依赖环
   const attemptReconnectRef = useRef<() => void>(() => undefined);
   const reconnectTriggerRef = useRef<() => void>(() => undefined);
@@ -340,6 +362,71 @@ export function useGameSession(): GameSession {
       syncTimerRef.current = null;
     }
   }, []);
+
+  /** 本次主动登录成功（不含启动时的令牌自动恢复）：上报 login_ok，并记下方式供 signup_ok 判定 */
+  const reportLoginOk = useCallback((method: LoginMethod) => {
+    track('login_ok', { method });
+    pendingSignupMethodRef.current = method;
+  }, []);
+
+  /**
+   * 登录成功后的第一份 Agent 信息到了：账号创建至今 ≤ 10 分钟就补一条 signup_ok（本机按账号只记一次）。
+   * accountCreatedAt 旧服务端没有时不上报；账号 id 只用于存储键，事件数据只有 method。
+   */
+  const reportSignupIfAny = useCallback((info: AgentInfoView) => {
+    const method = pendingSignupMethodRef.current;
+    if (method === null) {
+      return;
+    }
+    pendingSignupMethodRef.current = null;
+    const accountId = accountRef.current?.accountId ?? null;
+    const createdAt = info.accountCreatedAt;
+    if (!accountId || !createdAt) {
+      return;
+    }
+    const createdMs = Date.parse(createdAt);
+    if (!Number.isFinite(createdMs) || Date.now() - createdMs > SIGNUP_WINDOW_MS) {
+      return;
+    }
+    trackOncePerAccount(accountId, 'signup', 'signup_ok', { method });
+  }, []);
+
+  /**
+   * Agent 第一次上线（AISLG-278）：agentOnline 由 false 变 true，且此前没有任何 Agent 痕迹
+   * （没上报过计划、也没有 Agent 事件）。本机按账号只记一次；账号 id 只进存储键，不上报。
+   * 登录时 Agent 已经在线：没有计划、也没有 Agent 事件才算刚接上；本机按账号只记一次。
+   */
+  useEffect(() => {
+    const prev = prevAgentRef.current;
+    prevAgentRef.current = agent;
+    const accountId = account?.accountId ?? null;
+    if (!agent || !accountId || !agent.agentOnline) {
+      return;
+    }
+    if (prev === null) {
+      // 登录时 Agent 已在线：已有计划或事件的是老 Agent，不算首次接上（否则老号每台设备都会多记一次）
+      if (agent.plan !== null && agent.plan !== undefined) {
+        return;
+      }
+      if (agent.recentEvents.length > 0) {
+        return;
+      }
+    } else {
+      if (prev.agentOnline) {
+        return;
+      }
+      const everConnected = hasEverConnectedAgent({
+        accountCreatedAt: prev.accountCreatedAt,
+        agentOnline: prev.agentOnline,
+        plan: prev.plan,
+        recentEvents: prev.recentEvents,
+      });
+      if (everConnected) {
+        return;
+      }
+    }
+    trackOncePerAccount(accountId, 'agent_connected', 'agent_connected');
+  }, [agent, account]);
 
   /** 按需同步：当前城池、Agent 信息与事件（initial 全量重拉，incremental 走 sinceId 增量） */
   const syncAll = useCallback(async (mode: 'initial' | 'incremental') => {
@@ -387,12 +474,14 @@ export function useGameSession(): GameSession {
       (async () => {
         const res = await client.request(Op.GET_AGENT_INFO);
         if (res.ok && res.data) {
-          setAgent(res.data as unknown as AgentInfoView);
+          const info = res.data as unknown as AgentInfoView;
+          setAgent(info);
+          reportSignupIfAny(info);
         }
       })(),
       pullEvents(),
     ]);
-  }, [applyCityList]);
+  }, [applyCityList, reportSignupIfAny]);
 
   const scheduleSync = useCallback(() => {
     if (syncTimerRef.current !== null) {
@@ -724,10 +813,20 @@ export function useGameSession(): GameSession {
     }
     const client = new ApiClient();
     client.onPush(handlePush);
-    client.onClose = () => {
+    client.onClose = (code) => {
       if (!aliveRef.current || logoutIntentRef.current || !accountRef.current) {
         return;
       }
+      // v125（AISLG-289）：同账号在别处打开了网页，本页被顶替；不自动重连，否则两处会互相顶替
+      if (code === PLAYER_REPLACED_CLOSE_CODE) {
+        clearTimers();
+        setReplacedElsewhere(true);
+        setReconnectGaveUp(true);
+        setConnection('reconnecting');
+        appendLocalEvent('system', getCopy().COPY.session.replacedElsewhere);
+        return;
+      }
+      backoffRef.current.connectionClosed(Date.now());
       setConnection('reconnecting');
       appendLocalEvent('system', getCopy().COPY.session.disconnected);
       reconnectTriggerRef.current();
@@ -736,13 +835,16 @@ export function useGameSession(): GameSession {
     client.onMaintenance = (retryAfterSec) => onSeasonMaintenance(retryAfterSec);
     clientRef.current = client;
     return client;
-  }, [handlePush, appendLocalEvent, onSeasonMaintenance]);
+  }, [handlePush, appendLocalEvent, onSeasonMaintenance, clearTimers]);
 
   /** 回到未登录表单；可选地清掉连接并给出提示 */
   const resetToLoginForm = useCallback(
     (message: string | null) => {
       clearTimers();
+      backoffRef.current.reset();
+      setReconnectGaveUp(false);
       accountRef.current = null;
+      pendingSignupMethodRef.current = null;
       setAccount(null);
       setConnection('idle');
       setCity(null);
@@ -825,17 +927,28 @@ export function useGameSession(): GameSession {
     if (reconnectTimerRef.current !== null || !aliveRef.current) {
       return;
     }
+    const plan = backoffRef.current.plan();
+    if (plan.kind === 'giveUp') {
+      setReconnectGaveUp(true);
+      appendLocalEvent('system', getCopy().COPY.session.reconnectGaveUp);
+      return;
+    }
     reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
       attemptReconnectRef.current();
-    }, RECONNECT_DELAY_MS);
-  }, []);
+    }, plan.delayMs);
+  }, [appendLocalEvent]);
 
-  /** 用保存的令牌重连：失败（非会话失效）时按间隔重试 */
-  const attemptReconnect = useCallback(async () => {
-    if (!aliveRef.current || logoutIntentRef.current || !accountRef.current) {
-      return;
-    }
+  /** 一次重连尝试失败：计数、丢弃半死的连接（下次用新连接重登，避免 ALREADY_LOGGED_IN 死循环），再按退避排下一次 */
+  const reconnectFailed = useCallback(() => {
+    backoffRef.current.attemptFailed();
+    clientRef.current?.close();
+    setConnection('reconnecting');
+    scheduleReconnect();
+  }, [scheduleReconnect]);
+
+  /** 用保存的令牌重连一次：会话失效回登录页，其它失败交给退避重试 */
+  const runReconnectAttempt = useCallback(async () => {
     const { COPY } = getCopy();
     const token = readStoredToken();
     if (!token) {
@@ -851,12 +964,13 @@ export function useGameSession(): GameSession {
           clearStoredToken();
           resetToLoginForm(COPY.session.sessionExpired);
         } else {
-          scheduleReconnect();
+          reconnectFailed();
         }
         return;
       }
       const data = res.data as unknown as LoginResultData;
       saveStoredToken(data.sessionToken);
+      backoffRef.current.loginSucceeded(Date.now());
       // v65（AISLG-134）：赛季换了（新赛季开始后的重连）时清空上一赛季的缓存，整体重拉
       const seasonChanged = data.season ? applySeasonLogin(data.season) : false;
       setConnection('online');
@@ -870,9 +984,56 @@ export function useGameSession(): GameSession {
       void fetchServerBroadcasts();
       void refreshAnnouncements(true);
     } catch {
-      scheduleReconnect();
+      reconnectFailed();
     }
-  }, [ensureClient, scheduleReconnect, resetToLoginForm, appendLocalEvent, syncAll, applySeasonLogin, clearGameCaches, refreshSeason]);
+  }, [ensureClient, reconnectFailed, resetToLoginForm, appendLocalEvent, syncAll, applySeasonLogin, clearGameCaches, refreshSeason]);
+
+  const attemptReconnect = useCallback(async () => {
+    if (!aliveRef.current || logoutIntentRef.current || !accountRef.current || reconnectingNowRef.current) {
+      return;
+    }
+    reconnectingNowRef.current = true;
+    backoffRef.current.attemptStarted(Date.now());
+    try {
+      await runReconnectAttempt();
+    } finally {
+      reconnectingNowRef.current = false;
+    }
+  }, [runReconnectAttempt]);
+
+  /** 用户点「重试」（连续失败放弃后）：重新计数并立即重连 */
+  const retryReconnect = useCallback(() => {
+    backoffRef.current.reset();
+    setReconnectGaveUp(false);
+    setReplacedElsewhere(false);
+    setConnection('reconnecting');
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    void attemptReconnectRef.current();
+  }, []);
+
+  // 浏览器恢复联网 / 页面重新可见时，若正在等待下一次重连，立即试一次（与上次尝试至少隔 5 秒，仍计入失败次数）
+  useEffect(() => {
+    const nudge = (): void => {
+      if (
+        connection !== 'reconnecting' || reconnectGaveUp || reconnectTimerRef.current === null ||
+        (document.visibilityState === 'hidden') || !backoffRef.current.canNudge(Date.now())
+      ) {
+        return;
+      }
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+      void attemptReconnectRef.current();
+    };
+    window.addEventListener('online', nudge);
+    document.addEventListener('visibilitychange', nudge);
+    return () => {
+      window.removeEventListener('online', nudge);
+      document.removeEventListener('visibilitychange', nudge);
+    };
+  }, [connection, reconnectGaveUp]);
 
   useEffect(() => {
     attemptReconnectRef.current = attemptReconnect;
@@ -901,6 +1062,9 @@ export function useGameSession(): GameSession {
     const info: AccountInfo = { accountId: data.accountId, username: data.username };
     accountRef.current = info;
     setAccount(info);
+    backoffRef.current.reset();
+    backoffRef.current.loginSucceeded(Date.now());
+    setReconnectGaveUp(false);
     setConnection('online');
     setLoginError(null);
     clearGameCaches();
@@ -931,6 +1095,7 @@ export function useGameSession(): GameSession {
           applySeasonLogin(data.season);
         }
         applyLoginResult(data);
+        if (!register) reportLoginOk('password');
         await syncAll('initial');
         void refreshSeason();
         void checkOfflineReportRef.current();
@@ -945,7 +1110,7 @@ export function useGameSession(): GameSession {
         setLoginBusy(false);
       }
     },
-    [ensureClient, applyLoginResult, syncAll, appendLocalEvent, applySeasonLogin, refreshSeason],
+    [ensureClient, applyLoginResult, syncAll, appendLocalEvent, applySeasonLogin, refreshSeason, reportLoginOk],
   );
 
   /** 页面加载时的令牌自动登录；网络失败保留令牌，会话失效则清除并回落表单 */
@@ -969,6 +1134,9 @@ export function useGameSession(): GameSession {
           applySeasonLogin(data.season);
         }
         applyLoginResult(data);
+        if (source !== 'auto') {
+          reportLoginOk(source);
+        }
         await syncAll('initial');
         void refreshSeason();
         void checkOfflineReportRef.current();
@@ -1001,7 +1169,7 @@ export function useGameSession(): GameSession {
         );
       }
     },
-    [ensureClient, applyLoginResult, syncAll, appendLocalEvent, applySeasonLogin, refreshSeason],
+    [ensureClient, applyLoginResult, syncAll, appendLocalEvent, applySeasonLogin, refreshSeason, reportLoginOk],
   );
 
   // 微信扫码登录（v43）：二维码需要一条已连接但尚未登录的连接；扫码确认后拿到的会话令牌走原有令牌登录
@@ -1144,8 +1312,11 @@ export function useGameSession(): GameSession {
     // 成功后进事件流，未登录场景由登录页的 loginError 显示。
     const oauthReturn = takeOauthReturn();
     // 充值付款后的回跳（v108，AISLG-251）：先记下，登录成功后补一条提示（余额由登录后的 GET_STATE 刷新）
-    if (takeTopupReturn()) {
+    const topupReturn = takeTopupReturn();
+    if (topupReturn) {
       topupReturnRef.current = true;
+      // AISLG-278：付款回跳结果进 umami（result: success / cancel / 其他原值）
+      track('topup_return', { result: topupReturn.result });
     }
     if (oauthReturn?.kind === 'code') {
       setBooting(true);
@@ -1553,6 +1724,9 @@ export function useGameSession(): GameSession {
     account,
     connection,
     loginBusy,
+    reconnectGaveUp,
+    replacedElsewhere,
+    retryReconnect,
     loginError,
     loginErrorCode,
     loginWithMapp,

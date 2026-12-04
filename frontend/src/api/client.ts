@@ -67,13 +67,15 @@ const LOCAL_API_PORT = typeof __SLG_API_PORT__ === 'number' ? __SLG_API_PORT__ :
 
 /** PUBLIC_SAME_ORIGIN=true 时始终连接当前页面的 /ws；否则保留生产域名映射与开发 API_PORT。
  *  同域模式显式优先于域名映射和 localStorage，避免自建部署误连其他游戏服。 */
-export const WS_URL = resolveWsUrl({
-  sameOrigin: import.meta.env.PUBLIC_SAME_ORIGIN === 'true',
-  location: typeof window !== 'undefined' ? window.location : undefined,
-  byHost: PRODUCTION_WS_BY_HOST,
-  localOverride: typeof window !== 'undefined' ? localWsOverride() : null,
-  apiPort: LOCAL_API_PORT,
-});
+export const WS_URL = typeof __MAPP__ !== 'undefined' && __MAPP__
+  ? __MAPP_WSS_URL__
+  : resolveWsUrl({
+      sameOrigin: import.meta.env.PUBLIC_SAME_ORIGIN === 'true',
+      location: typeof window !== 'undefined' ? window.location : undefined,
+      byHost: PRODUCTION_WS_BY_HOST,
+      localOverride: typeof window !== 'undefined' ? localWsOverride() : null,
+      apiPort: LOCAL_API_PORT,
+    });
 
 /**
  * Agent API 文档（Markdown）的运行时地址：由 WS_URL 推导（ws→http / wss→https，

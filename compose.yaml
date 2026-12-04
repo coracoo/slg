@@ -22,6 +22,7 @@ x-backend: &backend
     SEASON_1_START: ${SEASON_1_START:-}
     SEASON_1_END: ${SEASON_1_END:-}
     SEASON_LENGTH_DAYS: ${SEASON_LENGTH_DAYS:-28}
+    SELFHOST_REPORT_RETENTION_ENABLED: ${SELFHOST_REPORT_RETENTION_ENABLED:-false}
   depends_on:
     db:
       condition: service_healthy

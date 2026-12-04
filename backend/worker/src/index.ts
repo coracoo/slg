@@ -46,6 +46,7 @@ import { processFamousTenure } from './famous-expire-tick';
 import { refreshLuoyangHolder } from '../../common/src/luoyang-db';
 import { LEADERBOARD_REFRESH_MS, refreshLeaderboards } from './leaderboard-tick';
 import { processSeasonTick } from './season-tick';
+import { startRetentionTimer } from './retention-tick';
 import { isSeasonResetting, trackWorkerJob } from './season-busy';
 import { startDbProbe, startLoopLagMonitor } from '../../common/src/diag-probe';
 import { ALL_DUE, probeDueWork, type DueProbe } from './due-probe';
@@ -330,6 +331,8 @@ async function main(): Promise<void> {
   const stopFactionSiegeTimer = startFactionSiegeTimer(pool);
   // 老巢定时器（v101 AISLG-241）：每天刷新每营战力 + 24 小时没人进攻恢复 1 营（见 faction-lair-tick.ts）
   const stopFactionLairTimer = startFactionLairTimer(pool);
+  // 自托管保留既有历史；仅在运维显式开启时启动上游的七天清理。
+  const stopRetentionTimer = process.env.SELFHOST_REPORT_RETENTION_ENABLED === 'true' ? startRetentionTimer(pool) : undefined;
 
   // 排行榜快照（v23 AISLG-61）：每 10 分钟整榜重算（数值与玩家页面同源，
   // 查询读快照，不做实时全表统计）；启动时先算一次，榜很快可用
@@ -355,6 +358,7 @@ async function main(): Promise<void> {
     stopFactionTimer();
     stopFactionSiegeTimer();
     stopFactionLairTimer();
+    stopRetentionTimer?.();
     await pool.end();
     process.exit(0);
   };

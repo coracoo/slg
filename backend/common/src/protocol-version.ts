@@ -1141,5 +1141,20 @@
  *   二、协议：GET_STATE 的 plunderDaily 字段不变（count / lootPercent / resetAt），含义改为
  *   「野地 + NPC 城合计」；NPC 城掠夺的战报（kind='npc_city'）与 march_completed 的 plunder_won
  *   事件现在也会带 lootPercent（低于 100 才写，与野地同一条补写路径）。
+ *
+ * v123（连接心跳与战报 / 事件保留期，AISLG-284 / AISLG-285；只改文档与服务端行为，不增删协议号 / 字段 / 错误码）：
+ *   一、心跳：服务端每 30 秒向每条 WebSocket 连接发协议层 Ping，收到 Pong 或任意入站消息算存活，
+ *   约 60 秒都没有的连接被断开（terminate）。常见 WS 库自动回 Pong；不会回的客户端至少每 30 秒发一条请求。
+ *   二、保留期：战报（GET_BATTLE_REPORTS）与事件（GET_EVENTS）只保留最近 7 天，Worker 每小时清理更早的；
+ *   聊天里已发出的战报卡片是发送时的快照，不受影响。
+ *
+ * v124（Agent 连接上限，AISLG-288；只加不改）：每个账号同时可挂的 Agent 连接（asAgent=true 登录的）有上限，
+ *   默认 2 条（settings 表 agent_conn_limit 可调，预留道具加名额）；网页（玩家）连接不计数、不受影响。超出上限的那条 Agent 登录成功后，服务端按登录时刻关掉最早的那条 Agent 连接
+ *   （close code 4004，reason 'agent replaced'）。被顶替的一方不要自动重连。防互踢兜底：同账号 10 分钟内顶替满
+ *   6 次后，接下来 10 分钟内 Agent 已满时新的 Agent 登录返回新错误码 AGENT_CONN_LIMIT（不顶替、不绑定）。
+ *
+ * v125（网页连接只留 1 条，AISLG-289；只加不改）：每个账号同时只保留 1 条网页（玩家，asAgent=false 登录的）连接，
+ *   新的网页登录成功后，服务端关掉同账号其余网页连接（close code 4005，reason 'player replaced'），Agent 连接不受影响。
+ *   登录类型由客户端自报，用 Agent 令牌但声明 asAgent=false 也按网页计——会顶掉玩家自己的网页。被顶替的一方不要自动重连。
  */
-export const PROTOCOL_VERSION = 122;
+export const PROTOCOL_VERSION = 125;

@@ -3,6 +3,7 @@ import { useCopy } from '../i18n/bundle';
 import type { ApiClient } from '../api/client';
 import { useAuthConfig } from '../state/useAuthConfig';
 import { validatePasswordSignup, type PasswordSignupValidationError } from '../api/passwordLogin';
+import { track } from '../analytics';
 import { WechatLoginTab } from './wechat/WechatLoginTab';
 import { GoogleLoginSection } from './google/GoogleLoginSection';
 import { GithubLoginButton } from './github/GithubLoginButton';
@@ -81,6 +82,7 @@ export function LoginPanel({ booting, loginBusy, loginError, lastUsername, onLog
       onLogin(username.trim(), password, true);
     } else {
       if (!username.trim() || !password) return;
+      track('login_click', { method: 'password' });
       onLogin(username.trim(), password);
     }
     setPassword('');
@@ -183,7 +185,7 @@ export function LoginPanel({ booting, loginBusy, loginError, lastUsername, onLog
                 />
               </label>
             ) : null}
-            <button type="submit" className="btn px-3 py-1.5" role={registering ? '账号面板-注册按钮' : '账号面板-登录按钮'} disabled={loginBusy}>
+            <button type="submit" className="btn px-3 py-1.5" role={registering ? '账号面板-注册按钮' : '账号面板-登录按钮'} data-umami-event={registering ? undefined : "landing_cta"} data-umami-event-target={registering ? undefined : "password-login"} disabled={loginBusy}>
               {registering ? (loginBusy ? PASSWORD_SIGNUP_COPY.busy : PASSWORD_SIGNUP_COPY.submit) : (loginBusy ? COPY.login.busy : COPY.login.submit)}
             </button>
             {registering ? (
@@ -226,6 +228,8 @@ export function LoginPanel({ booting, loginBusy, loginError, lastUsername, onLog
       <a
         className="mt-2 text-[12px] text-faint underline-offset-2 hover:text-accent hover:underline"
         role="账号面板-GitHub仓库"
+        data-umami-event="footer_link"
+        data-umami-event-target="github"
         href="https://github.com/athlan20/slg"
         target="_blank"
         rel="noreferrer"
