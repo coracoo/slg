@@ -3,7 +3,7 @@
 // 首批两种：迁城令（random 模式）与高级迁城令（pointing 模式），由 AISLG-220 的 MOVE_CITY 消耗。
 
 /** 道具 id（新增道具：在 ITEM_IDS 与 ITEM_DEFS 各加一行） */
-export const ITEM_IDS = ['city_order', 'city_order_adv'] as const;
+export const ITEM_IDS = ['city_order', 'city_order_adv', 'advisor_order'] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
 /** 道具种类（目前只有令类） */
@@ -54,7 +54,62 @@ export const ITEM_DEFS: ItemDef[] = [
     ingotPrice: 50,
     stackMax: 99,
   },
+  {
+    id: 'advisor_order',
+    name: '幕僚令',
+    nameEn: 'Advisor Order',
+    desc: '使用后 Agent 连接上限 +1，并把所有额外连接延期 7 天；Agent 连接总数最多 10 条，到期时间最长为 28 天后。',
+    descEn: 'On use, the Agent connection limit +1 and all extra connections are extended by 7 days; at most 10 Agent connections in total, and the expiry is at most 28 days from now.',
+    kind: 'order',
+    shopPrice: 100,
+    ingotPrice: 100,
+    stackMax: 99,
+  },
 ];
+
+/** 幕僚令（AISLG-291 / AISLG-292）：每张延长的有效期（真实时间，不随 time_scale 缩放：连接名额与游戏内时间无关） */
+export const ADVISOR_ORDER_DURATION_MS = 7 * 24 * 3600_000;
+/** 到期时间不超过「使用时刻 + 28 天」 */
+export const ADVISOR_ORDER_MAX_REMAIN_MS = 28 * 24 * 3600_000;
+/** 额外条数已满时，到期时刻延长不足这个值视为「没有变化」（真实时钟下到期时刻总会相差毫秒，不能靠严格相等判断已到 28 天上限） */
+export const ADVISOR_ORDER_NOOP_TOLERANCE_MS = 60_000;
+/** 每账号 Agent 连接总数（基础上限 + 额外名额）的封顶（AISLG-292） */
+export const AGENT_CONN_TOTAL_MAX = 10;
+
+/** 基础上限为 base 时，幕僚令最多能加的额外条数 */
+export function advisorExtraMax(base: number): number {
+  return Math.max(0, AGENT_CONN_TOTAL_MAX - base);
+}
+
+/** 生效中的额外名额：到期时刻晚于 now 才算，数量不超过 10 − 基础上限 */
+export function effectiveExtraSlots(count: number, until: Date | null, now: Date, base: number): number {
+  if (!until || until.getTime() <= now.getTime()) {
+    return 0;
+  }
+  return Math.min(Math.max(0, Math.floor(count)), advisorExtraMax(base));
+}
+
+/**
+ * 使用一张幕僚令后的新状态（AISLG-292）：已过期（或没有）视为 count=0、until=now；
+ * count = min(count+1, 10−base)；until = min(until+7 天, now+28 天)。
+ * count 没有变化且 until 延长不足 1 分钟（已满额且到期时间已到上限）返回 null（拒绝使用，不消耗）。
+ */
+export function advisorOrderNext(
+  count: number,
+  until: Date | null,
+  now: Date,
+  base: number,
+): { count: number; until: Date } | null {
+  const active = until !== null && until.getTime() > now.getTime();
+  const curCount = active ? Math.max(0, Math.floor(count)) : 0;
+  const curUntil = active ? until.getTime() : now.getTime();
+  const nextCount = Math.min(curCount + 1, advisorExtraMax(base));
+  const nextUntil = Math.min(curUntil + ADVISOR_ORDER_DURATION_MS, now.getTime() + ADVISOR_ORDER_MAX_REMAIN_MS);
+  if (active && nextCount === curCount && nextUntil - curUntil < ADVISOR_ORDER_NOOP_TOLERANCE_MS) {
+    return null;
+  }
+  return { count: nextCount, until: new Date(nextUntil) };
+}
 
 /**
  * 购买时选用的货币（v108，AISLG-251）：礼金（免费，换季清零）或元宝（付费，永久保留）。

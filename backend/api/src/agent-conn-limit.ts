@@ -6,14 +6,17 @@
 // 计数只在 API 进程内存里，重启清零。
 //
 // 基础上限存 settings 表（key='agent_conn_limit'，value {"max": n}），运维用
-// scripts/set-agent-conn-limit.ts 修改，进程缓存 TTL 10s 内生效、无需重启；库中无记录用默认 2。
-// 账号额外名额（extraAgentConnSlots）为以后的道具预留，目前恒为 0。
+// scripts/set-agent-conn-limit.ts 修改，进程缓存 TTL 10s 内生效、无需重启；库中无记录用默认 3。
+// 账号额外名额（extraAgentConnSlots）来自幕僚令（AISLG-291，v126）：accounts.agent_slot_count 条（统一到期 agent_slot_until，未过期才算；总数封顶 10，AISLG-292）；
+// 到期后超额的在线 Agent 由 kickExpiredExtraAgents（API 进程周期任务）关掉最早的（4004）。
 
 import type pg from 'pg';
-import type { ConnInfo } from './connections';
+import type { ConnInfo, ConnectionRegistry } from './connections';
+import { loadAgentSlot } from '../../common/src/advisor-order-db';
+import { effectiveExtraSlots } from '../../common/src/items';
 
 /** 库中无记录 / 读取失败时的基础上限 */
-export const DEFAULT_AGENT_CONN_MAX = 2;
+export const DEFAULT_AGENT_CONN_MAX = 3;
 /** 基础上限允许的范围（脚本与读取两侧同一口径，防手滑写成 0 或很大的数） */
 export const AGENT_CONN_MAX_RANGE = { min: 1, max: 20 } as const;
 export const AGENT_CONN_LIMIT_SETTINGS_KEY = 'agent_conn_limit';
@@ -55,18 +58,17 @@ export function setAgentConnLimitCache(max: number | null): void {
   cachedAt = max === null ? 0 : Date.now();
 }
 
-/**
- * 账号额外的 Agent 连接名额（预留：以后由道具提供，比如「多开令」+1 条）。
- * 目前没有任何来源，恒为 0；接道具时只改这里，上限判定与顶替逻辑不用动。
- */
-export async function extraAgentConnSlots(_pool: pg.Pool, _accountId: string): Promise<number> {
-  return 0;
+/** 账号额外的 Agent 连接名额：未过期时 min(count, 10 − 基础上限)，否则 0（AISLG-292） */
+export async function extraAgentConnSlots(pool: pg.Pool, accountId: string, base?: number): Promise<number> {
+  const baseLimit = base ?? (await baseAgentConnLimit(pool));
+  const slot = await loadAgentSlot(pool, accountId);
+  return effectiveExtraSlots(slot.count, slot.until, new Date(), baseLimit);
 }
 
 /** 账号当前的 Agent 连接上限 = 基础上限 + 额外名额 */
 export async function agentConnLimitFor(pool: pg.Pool, accountId: string): Promise<number> {
-  const [base, extra] = await Promise.all([baseAgentConnLimit(pool), extraAgentConnSlots(pool, accountId)]);
-  return base + Math.max(0, Math.floor(extra));
+  const base = await baseAgentConnLimit(pool);
+  return base + (await extraAgentConnSlots(pool, accountId, base));
 }
 
 /** 仍计入上限的 Agent 连接：已被顶替、等待关闭的不算 */
@@ -85,6 +87,43 @@ export function pickAgentsToReplace(conns: readonly ConnInfo[], fresh: ConnInfo,
     .filter((c) => c !== fresh)
     .sort((a, b) => (a.loggedInAt ?? 0) - (b.loggedInAt ?? 0))
     .slice(0, excess);
+}
+
+/** 到期检查周期：要求「到期后 1 分钟内」踢人，取 20 秒 */
+export const EXTRA_SLOT_SWEEP_MS = 20_000;
+
+/**
+ * 幕僚令到期踢人：先在内存里挑出「在线 Agent 数 > 基础上限」的账号（正常情况下为空，不碰数据库），
+ * 再对这些账号读一次实际上限（含幕僚令），仍超额的按登录时刻关掉最早的 Agent（4004）。
+ * 不计入防互踢计数（这不是客户端互相顶替）。返回被踢的连接数。
+ */
+export async function kickExpiredExtraAgents(pool: pg.Pool, registry: ConnectionRegistry): Promise<number> {
+  const base = await baseAgentConnLimit(pool);
+  let kicked = 0;
+  for (const accountId of registry.onlineAccountIds()) {
+    if (countedAgents(registry.connectionsOf(accountId)).length <= base) {
+      continue;
+    }
+    const limit = await agentConnLimitFor(pool, accountId);
+    const conns = registry.connectionsOf(accountId);
+    for (const victim of pickAgentsToReplace(conns, {} as ConnInfo, limit)) {
+      victim.replaced = true;
+      victim.socket.close(AGENT_REPLACED_CLOSE_CODE, AGENT_REPLACED_REASON);
+      kicked += 1;
+    }
+  }
+  return kicked;
+}
+
+/** 启动到期检查定时器（unref；失败只记日志，下个周期再来） */
+export function startExtraSlotSweeper(pool: pg.Pool, registry: ConnectionRegistry, intervalMs = EXTRA_SLOT_SWEEP_MS): NodeJS.Timeout {
+  const timer = setInterval(() => {
+    kickExpiredExtraAgents(pool, registry).catch((err: Error) => {
+      console.warn(`slg-api extra agent slot sweep failed: ${err.message}`);
+    });
+  }, intervalMs);
+  timer.unref();
+  return timer;
 }
 
 // 网页（玩家）连接上限（v125，AISLG-289）：每账号同时只留 1 条，新的网页登录顶掉旧的（close code 4005）。
