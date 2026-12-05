@@ -4,7 +4,7 @@ ARG NGINX_IMAGE=nginx:1.28-alpine
 # Only Dockerfile + compose.yaml + your existing .env are needed locally.
 # Publish the reviewed patch first, then pin its full 40-character commit SHA.
 FROM ${NODE_IMAGE} AS source
-ARG SLG_SOURCE_REF=7843aeadd2de5fa9b6af333b34dfa910907e0a20
+ARG SLG_SOURCE_REF=99d2284a7b9be4d66b2f6a4e3c6b636f7a664788
 WORKDIR /source
 ADD https://github.com/coracoo/slg/archive/${SLG_SOURCE_REF}.tar.gz /tmp/slg.tar.gz
 RUN node -e "if (!/^[0-9a-f]{40}$/.test(process.argv[1])) process.exit(1)" "$SLG_SOURCE_REF" \

@@ -7,7 +7,7 @@ x-backend: &backend
     args:
       NODE_IMAGE: ${NODE_IMAGE:-node:24-bookworm-slim}
       NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
-      SLG_SOURCE_REF: ${SLG_SOURCE_REF:-7843aeadd2de5fa9b6af333b34dfa910907e0a20}
+      SLG_SOURCE_REF: ${SLG_SOURCE_REF:-99d2284a7b9be4d66b2f6a4e3c6b636f7a664788}
   restart: unless-stopped
   init: true
   environment: &backend-env
@@ -82,7 +82,7 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:-node:24-bookworm-slim}
         NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.28-alpine}
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
-        SLG_SOURCE_REF: ${SLG_SOURCE_REF:-7843aeadd2de5fa9b6af333b34dfa910907e0a20}
+        SLG_SOURCE_REF: ${SLG_SOURCE_REF:-99d2284a7b9be4d66b2f6a4e3c6b636f7a664788}
     restart: unless-stopped
     ports:
       - '${SLG_BIND_IP:-0.0.0.0}:${SLG_PORT:-8424}:80'
