@@ -2,6 +2,7 @@
 // PUSH_BATTLE_REPORT，v13）。战斗结构与数值见 common/src/battle.ts（全部占位）。
 // 世界类见 protocol-doc-ops-world.ts；共用示例常量见 protocol-doc-shared.ts。
 
+import { MOVE_CITY_PVE_RULE } from './protocol-doc-ops-move-city';
 import { atBaseTimeScale } from './time-scale';
 import { Op } from './protocol';
 import type { PushOpDoc, RequestOpDoc } from './protocol-doc';
@@ -97,7 +98,7 @@ export const REQUEST_SCOUT: RequestOpDoc = {
   name: 'SCOUT',
   title: '斥候侦察（v13）',
   preAuth: false,
-  summary: `从主城派 count 名斥候侦察目标地块：行军 purpose='scout'（按斥候行军速度 ×2 折算时长），到达后不战斗，产出情报快照（守军按兵种构成、城墙守城减伤、NPC 城池可掠夺库存、占领者）并落为 march_completed 事件（outcome='scouted'，detail.intel 为完整快照），名城（v24）的情报按侦察时刻的阶段给出：intel.famous = { name, stage }，intel.garrison / wallDefensePercent 即该阶段的守军（外围驻军 / 城守驻军）与城墙口径（外围阶段野战无城墙）。随后斥候原地返程。**情报详细度随侦察科技（v27，AISLG-77）**：intel.detail = 'rough'（侦察科技 Lv0–2）时 intel.garrison 全 0、只有 intel.garrisonTotal { min, max } 给总兵力约数（真实 ±20%）；'kinds'（Lv3–5）给兵种明细、各兵种数量为近似值（真实 ±20%，按坐标固定、重复侦察不变）；'exact'（Lv6+）精确（garrisonTotal 的 min = max）。historic 情报无 detail 字段视为 exact；城墙与库存不降级。情报同时存为该账号对该地块的最近快照：此后 GET_TILE 对 NPC 城池返回该快照（此前为 null）。重新侦察会覆盖快照。目标限制：任意非本账号城池的地块；v38（AISLG-122）起侦察其他玩家的城池会读到该城的实时驻军（city_army）与城墙减伤（城墙 + 守方城防科技），守方处于新手保护期时被拒（NEWBIE_PROTECTED，附 until / retryAfterSeconds；免战不拦侦察），你自己处于新手保护期时侦察其他玩家会立即破保（事件 newbie_protection_ended）。校验顺序：先校验请求参数（坐标须在世界内）与城内斥候兵力（不足返回 INSUFFICIENT_TROOPS），再判定目标（自己的城池返回 INVALID_PARAMS）——因此城内无斥候时侦察自己的城池返回的是 INSUFFICIENT_TROOPS 而非 INVALID_PARAMS。`,
+  summary: `从主城派 count 名斥候侦察目标地块：行军 purpose='scout'（按斥候行军速度 ×2 折算时长），到达后不战斗，产出情报快照（守军按兵种构成、城墙守城减伤、NPC 城池可掠夺库存、占领者）并落为 march_completed 事件（outcome='scouted'，detail.intel 为完整快照），名城（v24）的情报按侦察时刻的阶段给出：intel.famous = { name, stage }，intel.garrison / wallDefensePercent 即该阶段的守军（外围驻军 / 城守驻军）与城墙口径（外围阶段野战无城墙）。随后斥候原地返程。**情报详细度随侦察科技（v27，AISLG-77）**：intel.detail = 'rough'（侦察科技 Lv0–2）时 intel.garrison 全 0、只有 intel.garrisonTotal { min, max } 给总兵力约数（真实 ±20%）；'kinds'（Lv3–5）给兵种明细、各兵种数量为近似值（真实 ±20%，按坐标固定、重复侦察不变）；'exact'（Lv6+）精确（garrisonTotal 的 min = max）。historic 情报无 detail 字段视为 exact；城墙与库存不降级。情报同时存为该账号对该地块的最近快照：此后 GET_TILE 对 NPC 城池返回该快照（此前为 null）。重新侦察会覆盖快照。目标限制：任意非本账号城池的地块；v38（AISLG-122）起侦察其他玩家的城池会读到该城的实时驻军（city_army）与玩家攻城适用的城墙减伤（含守方城防科技和名城加成，尚未扣冲车效果），守方处于新手保护期时被拒（NEWBIE_PROTECTED，附 until / retryAfterSeconds；免战不拦侦察），你自己处于新手保护期时侦察其他玩家会立即破保（事件 newbie_protection_ended）。校验顺序：先校验请求参数（坐标须在世界内）与城内斥候兵力（不足返回 INSUFFICIENT_TROOPS），再判定目标（自己的城池返回 INVALID_PARAMS）——因此城内无斥候时侦察自己的城池返回的是 INSUFFICIENT_TROOPS 而非 INVALID_PARAMS。\n\n**指定坐标迁城后的 PvE（v142，AISLG-315）**：${MOVE_CITY_PVE_RULE}`,
   requestFields: [
     { name: 'x', type: 'number', desc: `必填。目标地块 x，0..${WORLD_SIZE - 1}。` },
     { name: 'y', type: 'number', desc: `必填。目标地块 y，0..${WORLD_SIZE - 1}。` },
@@ -106,7 +107,7 @@ export const REQUEST_SCOUT: RequestOpDoc = {
   dataFields: [
     { name: 'march', type: 'object', desc: '侦察行军视图（purpose=scout；字段与 MARCH 响应相同）。' },
   ],
-  errors: ['INVALID_PARAMS', 'DEPLOY_LIMIT', 'INSUFFICIENT_TROOPS', 'NEWBIE_PROTECTED', 'ALLY_NOT_ATTACKABLE'],
+  errors: ['INVALID_PARAMS', 'DEPLOY_LIMIT', 'INSUFFICIENT_TROOPS', 'NEWBIE_PROTECTED', 'ALLY_NOT_ATTACKABLE', 'MOVE_CITY_ATTACK_LOCK', 'FACTION_LAIR_TARGET'],
   examples: [
     {
       caption: `侦察 NPC 城池 (30,6)（3 斥候，约 ${SCOUT_TRAVEL_SECONDS}s 后到达）`,
@@ -186,6 +187,8 @@ export const REQUEST_GET_BATTLE_REPORTS: RequestOpDoc = {
   requestFields: [
     { name: 'limit', type: 'number', desc: '可选。返回条数上限，1..50，默认 20。' },
     { name: 'beforeId', type: 'number', desc: '可选。分页游标：返回 id 小于它的最新战报（与 limit 组合）。' },
+    { name: 'category', type: "'all' | 'pvp' | 'city'", desc: "可选（v166，AISLG-347）。快捷分类筛选：all 全部（默认）/ pvp 玩家对抗（pvp_raid / pvp_conquest / pvp_wilderness）/ city 城防战报（pvp_raid / pvp_conquest / city_raid）。非法取值返回 INVALID_PARAMS。" },
+    { name: 'kinds', type: 'string[]', desc: '可选（v166，AISLG-347）。精确按战报 kind 数组筛选（非空；取值见 reports[].kind 枚举）；与 category 同时传入时取交集。' },
   ],
   dataFields: [
     { name: 'reports', type: 'array', desc: '战报列表（新→旧）。' },
@@ -193,7 +196,11 @@ export const REQUEST_GET_BATTLE_REPORTS: RequestOpDoc = {
     { name: 'reports[].attacker.hero.uniqueSkillTriggered / reports[].defender.hero.uniqueSkillTriggered', type: 'boolean | undefined', desc: 'v120 (AISLG-272): whether the unique famous hero exclusive skill condition part triggered in this battle. Only the 16 server-wide unique famous heroes have an exclusive skill and its standing part always applies; the condition part only triggers when the battle target is a faction lair, a faction city, that faction siege army (defending a city against it counts) or a Yellow Turban camp / lair. Reports written before v120 omit the field - treat it as false.' },
     { name: 'reports[].id', type: 'number', desc: '战报自增序号（分页游标）。' },
     { name: 'reports[].x / reports[].y', type: 'number', desc: '战斗发生地块坐标。' },
-    { name: 'reports[].kind', type: "'wilderness' | 'npc_city' | 'npc_raid' | 'city_raid' | 'intercept' | 'yellow_turban' | 'battlefield'", desc: '战斗类别：野地遭遇战 / NPC 城池攻城战 / NPC 袭击驻军 / NPC 袭击主城（v21，守方为守城战）/ 截击移动目标（v28，AISLG-78，含扑空与目标消失）/ 黄巾营地与老巢（v29，AISLG-76，yellow_turban）/ 剧本战场据点（v75，AISLG-198，battlefield）。' },
+    { name: 'reports[].kind', type: "'wilderness' | 'npc_city' | 'npc_raid' | 'city_raid' | 'intercept' | 'yellow_turban' | 'pvp_raid' | 'pvp_wilderness' | 'pvp_conquest' | 'battlefield' | 'faction_lair'", desc: '战斗类别：野地遭遇战 / NPC 城池攻城战 / NPC 袭击驻军 / NPC 袭击主城（v21，守方为守城战）/ 截击移动目标（v28，AISLG-78，含扑空与目标消失）/ 黄巾营地与老巢（v29，AISLG-76，yellow_turban）/ 玩家掠夺城池（v38，pvp_raid）/ 玩家抢占野地（v39，pvp_wilderness）/ 玩家攻城夺城（v40，pvp_conquest）/ 剧本战场据点（v75，AISLG-198，battlefield）/ 势力老巢（v101，faction_lair）。' },
+    { name: 'reports[].pvpMerit', type: 'number', desc: '本场获得的战功（v135，AISLG-302）：只出现在攻方视角的 pvp_raid / pvp_conquest 战报，攻破有守军的玩家城（回合数 > 0）基础 10、夺下玩家分城额外 +50，再乘官府等级差系数向下取整；空城 / 输 / 缺省表示无。战功计入战功榜（GET_LEADERBOARD kind=pvp）。' },
+    { name: 'reports[].protectedUntil', type: 'string | null | undefined', desc: 'v158（AISLG-340）：pvp_conquest 攻方获胜时目标城本次结算的保护截止（ISO 8601），与城池 truceUntil 以及事件 conquest.protectedUntil 一致；包括易主保护。洛阳等无被动免战时为 null，其他战斗和旧战报缺省。攻守及协防方战报均有相同值。' },
+    { name: 'reports[].loot', type: 'object | undefined', desc: 'v165（AISLG-346）：pvp_conquest 攻方获胜但未换主（城防 > 0 或名额不足）时的阶段性掠夺明细 { gold, food, wood, stone, iron }——按普通 PvP 掠夺池 × 50% 向下取整并受仓库保护、等级差衰减与幸存部队负重约束，随残部返程入账出发城；当场换主、战败或其他战斗与旧战报缺省。' },
+    { name: 'reports[].pvpMeritCapped', type: 'boolean', desc: '本场攻破本应计战功，但同一攻方打同一守方账号当日（北京日）已计过一次，不再计攻破分（v135；夺城 +50 不受此限）；缺省表示未超限。' },
     { name: 'reports[].prestigeGained', type: 'number', desc: '本场获得的声望（v76，AISLG-197）：按歼灭敌军参考战力 1:1；剧本战场按军功 1:1 另计。竞技场 / 将星塔不计，0 / 缺省表示无。' },
     { name: 'reports[].towerDamage', type: 'number | undefined', desc: '箭塔造成的总伤害（v30，AISLG-82）：仅守城战且守方有箭塔时 > 0（已含在 defender.damage 内）；无箭塔 / 历史战报为 undefined。逐回合见 roundLog[].towerDamage。' },
     { name: 'reports[].contact', type: "'missed' | 'gone' | undefined", desc: '仅 kind=intercept 的未接战结果（v28）：missed 扑空（到达时目标已走远）/ gone 目标消失（已被击败或过时）；此时 endReason=no_contact、rounds=0、双方无损失。接战的截击与其他战报无此字段。' },
@@ -202,8 +209,8 @@ export const REQUEST_GET_BATTLE_REPORTS: RequestOpDoc = {
     { name: 'reports[].rounds', type: 'number', desc: '实际回合数。' },
     { name: 'reports[].endReason', type: "'defender_wiped' | 'attacker_wiped' | 'round_limit' | 'no_contact'", desc: '守方全灭 / 攻方全灭（含同回合同归于尽）/ 回合耗尽（攻方未能突破，v15 起幸存部队撤回出发城）/ 未接战（v28 截击扑空或目标消失，见 contact）。' },
     { name: 'reports[].attacker / reports[].defender', type: 'object', desc: '双方汇总：{ name 展示名, troops 编成, losses 损失, survivors 幸存, damage 总输出, units 总单位数, totalHp 总血量, avgRange 平均射程（1 位小数，数量加权——会被大量近战稀释，不代表克制关系）, maxRange 编成单兵射程最大值, rangedUnits 远程单位数（射程 > 近战基准 10，当前即弓箭兵）, hero 武将（v36 新增，AISLG-114/115：{ name, lead, force, wit, atkPercent, defPercent }——攻方 = 随队武将、守方 = 城守（仅守城战 kind=city_raid），atkPercent/defPercent 为按部队规模折算后的实际生效加成；未配将 / 历史战报为 null）, wounded 伤兵 / captured 被俘（v85 新增，AISLG-212：玩家一方损失 × 20% 进伤兵营；被胜方抓走的部分只含基础七兵种；NPC 一方 wounded 为全 0；历史战报缺省视为 0）, captives 抓到的俘虏（v85 新增：胜方为玩家时才有，从败方损失抓 10% 进胜方城的俘虏营；平局 / NPC 胜为缺省 0）}。阵亡 = losses − wounded − captured；伤兵 / 俘虏的后续处置用 GET_STATE 的 city.wounded / captives + RESTORE_TROOPS。units/totalHp/avgRange 为 v21 新增、maxRange/rangedUnits 为 v23 新增（AISLG-49），hero 为 v36 新增，服务端按 troops 汇总下发，历史战报同样补齐；判断「对方有多少单位在远端输出、够多远」用 maxRange + rangedUnits，不要用 avgRange。' },
-    { name: 'reports[].wallDefensePercent', type: 'number', desc: '守方城墙守城减伤（百分数；非守城战斗为 0）。' },
-    { name: 'reports[].lootPercent', type: 'number | undefined', desc: '本次掠夺的收益倍数（v118，AISLG-270；v122 AISLG-275 起野地与 NPC 城共用）：100 / 50 / 20，只有掠夺（野地掠夺与 NPC 城掠夺，含名城的内城 / 城守阶段）会低于 100——同一账号当天野地与 NPC 城合计第 201~400 次减半、第 401 次起只剩两成，其余战斗与历史战报为缺省（视同 100）。只打折资源，战斗、伤亡、声望、连胜照旧。' },
+    { name: 'reports[].wallDefensePercent', type: 'number', desc: '开战时守方城墙减伤（应用玩家城掠夺／征服调整和城防科技、名城加成，尚未扣冲车效果；百分数，可含小数；野战为 0）。' },
+    { name: 'reports[].lootPercent', type: 'number | undefined', desc: '本次掠夺的收益倍数（v118，AISLG-270；v122 AISLG-275 起野地与 NPC 城共用；v130 AISLG-298 调整为两档）：100 / 20，只有掠夺（野地掠夺与 NPC 城掠夺，含名城的内城 / 城守阶段）会低于 100——同一账号当天野地与 NPC 城合计第 1~1000 次全额、超过 1000 次（第 1001 次起）只剩两成，其余战斗与历史战报为缺省（视同 100）。只打折资源，战斗、伤亡、声望、连胜照旧。' },
     { name: 'reports[].wasted', type: 'object | undefined', desc: '因城池储量上限作废的资源（v118，AISLG-270）：{ gold, food, wood, stone, iron }，只有本次有资源装不下时才给出（缺省 = 没有作废）。入账城每种资源最多补到 storage 上限（金币 100 万 × 缩放），超出部分不进城但仍从目标扣走。城里快满时先花掉 / 运输分流再抢。' },
     { name: 'reports[].roundLog', type: 'array', desc: '逐回合统计：{ round, attackerDamage, defenderDamage, attackerKilled, defenderKilled, towerDamage? }（推进回合伤害为 0；towerDamage 为该回合箭塔伤害，已含在 defenderDamage 内，v30）。v105（AISLG-246）起战损按兵力占比对称折算，逐回合统计保留引擎原值、合计可能大于最终 losses——总损失以 attacker / defender 的 losses 为准。' },
     { name: 'reports[].comment', type: 'object | null', desc: 'Agent 写回的战报点评（v23 新增，AISLG-53）：{ text 点评正文, updatedAt 最近写入时间 }；尚未有点评为 null。一份战报只保留最新一条（Agent 重写覆盖）。' },

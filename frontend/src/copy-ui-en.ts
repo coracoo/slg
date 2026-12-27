@@ -29,6 +29,8 @@ export const NAV_COPY_EN = {
   },
   cityLoading: 'Loading…',
   cityMain: 'Main City',
+  citySearch: 'City name or coordinates',
+  cityNoMatch: 'No matching cities',
   cityBranch: 'Branch City',
   cityFamous: 'Famous City',
   citySwitching: 'Switching…',
@@ -69,6 +71,7 @@ export const TOP_COPY_EN = {
   alertPlayer: (target: string) => `Player attack · ${target}`,
   alertNpcCity: 'Main City',
   alertTruce: (left: string) => `Truce ${left}`,
+  alertItemTruce: (left: string) => `Card ${left}`,
   loading: 'Loading…',
 } satisfies typeof TOP_COPY;
 
@@ -126,7 +129,7 @@ export const HALL_COPY_EN = {
   loading: 'Loading…',
   loadFailed: 'Hall of Fame failed to load, try again later',
   more: 'More',
-  kinds: { power: 'Power', territory: 'Territory', plunder: 'Plunder', model: 'Model', arena: 'Arena', starTower: 'Star Tower', alliance: 'Alliance', nobility: 'Nobility', exploration: 'Exploration', luoyang: 'Luoyang' } as Record<string, string>,
+  kinds: { power: 'Power', territory: 'Territory', plunder: 'Plunder', pvp: 'Merit', model: 'Model', arena: 'Arena', starTower: 'Star Tower', alliance: 'Alliance', nobility: 'Nobility', exploration: 'Exploration', luoyang: 'Luoyang' } as Record<string, string>,
   rankColumn: 'Rank',
   playerColumn: 'Player',
   modelColumn: 'Model',

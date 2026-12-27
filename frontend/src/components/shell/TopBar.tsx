@@ -29,6 +29,7 @@ interface TopBarProps {
   /** 开启主动免战（v38 AISLG-122）：成功返回 null，失败返回人读错误 */
   onStartTruce: () => Promise<string | null>;
   onCancelTruce: () => Promise<string | null>;
+  onCancelCityTruce?: (cityId: string) => Promise<string | null>;
   /** 当前赛季（v65 AISLG-134）：常驻赛季胶囊；未登录 / 未取到为 null */
   season: SeasonInfo | null;
   /** 城池列表与切换（AISLG-191）：手机顶栏城池胶囊用，与侧栏共用同一份数据 */
@@ -59,6 +60,7 @@ export function TopBar({
   onExchange,
   onStartTruce,
   onCancelTruce,
+  onCancelCityTruce,
   season,
   cityList,
   onSelectCity,
@@ -117,15 +119,19 @@ export function TopBar({
           ) : null}
         </button>
       ) : null}
-      <AlertPills city={city} incoming={incoming} onOpenWarning={onOpenWarning} />
+      <AlertPills city={city} cities={cityList.cities} incoming={incoming} onOpenWarning={onOpenWarning} />
       {city ? (
         <div className="shrink-0 max-lg:hidden">
           <TruceShieldBadge
             newbieUntil={city.newbieUntil}
             shieldUntil={city.shieldUntil}
             shieldNextAt={city.shieldNextAt}
+            cityId={city.id}
+            itemTruceUntil={city.itemTruceUntil ?? null}
+            itemTruceNextAt={city.itemTruceNextAt ?? cityList.itemTruceNextAt ?? null}
             onStartTruce={onStartTruce}
             onCancelTruce={onCancelTruce}
+            onCancelCityTruce={onCancelCityTruce}
           />
         </div>
       ) : null}
@@ -257,8 +263,8 @@ function CityCapsule({ cityList, onSelectCity, switching }: { cityList: CityList
             }
           }}
           onLocate={() => setOpen(false)}
-          style={{ top: menuTop, left: menuLeft }}
-          className="fixed z-50 w-[min(320px,calc(100vw-16px))] max-h-[min(70dvh,420px)] overflow-y-auto"
+          style={{ top: menuTop, left: menuLeft, width: menuWidth, maxHeight: `min(480px, 100dvh - ${menuTop + SCREEN_GUTTER}px - env(safe-area-inset-bottom))` }}
+          className="fixed z-50"
         />
       ) : null}
     </div>

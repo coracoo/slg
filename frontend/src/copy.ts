@@ -49,7 +49,7 @@ export const BUILDING_DESC: Record<BuildingKind, string> = {
   government: '自动产出金币（金），产量 = 等级 × 每级速率，无需配置。',
   barracks: '征募士兵驻守城池（v11）：等级解锁更多兵种；发起时立即扣减资源与人口，队列独立于建造队列（1 征募中 + 2 排队）。',
   warehouse: '按等级提供防掠夺保护（v16）：保护总量 4000 × 等级，粮/木/石/铁固定均分各 1000 × 等级；不改变储量上限。玩家城掠夺随后续阶段接入。',
-  wall: '提供守城防御加成（v11）：前 10 级每级 +5%、11~20 级每级 +2%（占位数值，20 级 70%）；占领洛阳后可升到 25 级，21~25 级每级 +1%（25 级 75%），失守后按 20 级生效。随城池状态下发。',
+  wall: '城墙基准减伤前 10 级每级 +5 个百分点，11～20 级每级 +2，洛阳 21～25 级每级 +1。被其他玩家掠夺或攻城时，11～20 级每级只加 1.5 个百分点，20 级及以上累计少 5 个百分点。城防科技与名城加成照常叠加。',
   parade_ground: '限制本城同时在外的部队数（v30）：详见建筑效果行。',
   beacon: '来袭预警更早、敌情更清楚（v30）：详见建筑效果行。',
   post_station: '加快自己城池之间的调兵和运输（v30）：详见建筑效果行。',
@@ -154,7 +154,7 @@ const TOPBAR = {
   /** 资源条目的悬浮提示：该资源的储量上限（达上限后停止生产） */
   storageHint: (label: string, cap: number) => `${label}储量上限 ${cap}`,
   /** 免战徽标（v22 AISLG-40）：主城被 NPC 攻破后的保护期，剩余时间本地时钟推进。
-   *  v38（AISLG-122）起被玩家攻破 / 被抢同样进入免战（4 小时基准） */
+   *  v38（AISLG-122）起被玩家攻破后同样进入免战；v158 分城被占领攻破未易主时按官府分档 */
   truceLeft: (left: string) => `免战中 · 剩 ${left}`,
   truceHint: '城被攻破 / 被抢后的免战期：免战结束前玩家和 NPC 都不能再打这座城',
   /** 新手保护徽标（v38 AISLG-122）：注册 3 天或官府 8 级先到为准 */
@@ -178,6 +178,14 @@ const TOPBAR = {
   cancelShieldConfirmTitle: '提前解除免战？',
   cancelShieldConfirmBody: '解除后别人立即可以攻击你，你也能出兵打玩家；本周的免费次数不返还，本周不能再开。',
   cancelShieldConfirmSubmit: '确认解除',
+  /** 单城道具免战（免战牌，v158 AISLG-342）：状态、冷却提示与提前解除确认 */
+  itemTruceLeft: (left: string) => `免战牌 · 剩 ${left}`,
+  itemTruceHint: '免战牌保护中：仅防其他玩家攻击 / 侦察 / 进攻计谋，NPC 与势力不受限',
+  itemTruceCooldownHint: (left: string) => `免战牌冷却 · 剩 ${left}（账号共享 24 小时）`,
+  cancelItemTruceButton: '解除免战牌',
+  cancelItemTruceHint: '提前解除本城免战牌：道具与账号冷却均不返还',
+  cancelItemTruceConfirmTitle: '提前解除免战牌？',
+  cancelItemTruceConfirmBody: '解除后其他玩家可立即攻击、侦察本城；免战牌道具不返还，24 小时账号共享冷却也不会缩短。',
   /** 仓库快满提醒（AISLG-73）：≥80% 的资源警示行与悬浮提示（金币不参与，与离线日报同口径） */
   storageFullLine: (detail: string) => `⚠ 仓库快满：${detail}，超出上限的产出会作废`,
   storageFullItem: (label: string, percent: number, cap: number) =>
@@ -201,7 +209,6 @@ const TOPBAR = {
   capitalLine1: (next: string, former: string) => `${next} 将成为主城，${former} 将变为分城。`,
   capitalLine2: '主城不会被占领，只会被掠夺；变为分城的原主城之后可以被他人占领。',
   capitalLine3: (at: string) => `设为主城后 24 小时内不能再次更换（可更换时间：${at} 之后）。`,
-  capitalLine4: (from: number, to: number, count: number) => `分城数上限将由 ${from} 变为 ${to}（按新主城官府等级 ÷ 2），当前分城数 ${count}。`,
   capitalTime: (iso: string) => {
     // 北京时间的「X月X日 HH:mm」，与其它定时提示口径一致
     const parts = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(iso));
@@ -213,10 +220,10 @@ const TOPBAR = {
   capitalBusy: '设置中…',
   capitalFallback: '设为主城失败，请稍后重试',
   capitalBlockedFamous: '名城不能设为主城（名城永远可被占领，只能是分城）。',
+  capitalBlockedFixed: '固定城池保留历史名称与编号，不能设为主城（固定城永远可被占领，只能是分城）。',
   capitalBlockedCooldown: (at: string) => `设为主城后 24 小时内不能再次更换，${at} 后可更换。`,
   capitalBlockedAttack: '有他人玩家的出征正奔向你的城或野地，等来袭结束后再设为主城。',
   capitalBlockedDurability: '该分城城防值未满 100，被打残的城不能设为主城，等城防回满后再试。',
-  capitalBlockedLimit: (limit: number, count: number) => `换完后分城数 ${count} 将超过新主城的上限 ${limit}（官府 ÷ 2）。先升级该城官府，或放弃一座分城。`,
   capitalNoCapital: '当前选中的已是主城。',
   renameBusy: '改名中…',
   self: '本人',
@@ -276,7 +283,7 @@ const BUILDING_MODAL = {
   populationLine: (current: number, cap: number, growthPerHour: number) =>
     `人口 ${current}/${cap} · +${growthPerHour}/h`,
   /** 城墙效果行（v11）：守城防御加成，占位 = 等级 × 5% */
-  defenseLine: (bonus: number) => `守城加成 +${bonus}%`,
+  defenseLine: (bonus: number) => `基准守城减伤 ${bonus}%`,
   /** 军营效果行（v11）：当前等级已解锁的兵种数 */
   barracksLine: (unlocked: number, total: number) => `可征兵种 ${unlocked}/${total}`,
   /** 仓库效果行（v16）：防掠夺保护量（总量 + 单资源） */
@@ -309,7 +316,7 @@ const BUILDING_MODAL = {
 const RECRUIT_PANEL = {
   title: '军营与驻军',
   /** 头部摘要：城墙提供的守城防御加成（v11，占位 = 城墙等级 × 5%） */
-  defenseMeta: (bonus: number) => `守城加成 +${bonus}%`,
+  defenseMeta: (bonus: number) => `基准守城减伤 ${bonus}%`,
   armyLabel: '城内驻军',
   armyEmpty: '暂无驻军',
   queueLabel: '征兵队列',
@@ -388,6 +395,7 @@ const WORLD_MAP = {
   protectionNewbie: (left: string) => `新手保护中 · 剩 ${left}（不能被侦察 / 攻击）`,
   protectionTruce: (left: string) => `免战中 · 剩 ${left}（不能被攻击）`,
   protectionShield: (left: string) => `主动免战中 · 剩 ${left}（不能被攻击）`,
+  protectionItemTruce: (left: string) => `免战牌生效中 · 剩 ${left}（仅防玩家攻击）`,
   protectionOwnerChanged: (left: string) => `换主保护中 · 剩 ${left}（刚易主，不能再抢）`,
   nativePowerRow: (power: number) => `原住守军战力 ${power}`,
   npcStockRow: '可掠夺库存（侦察快照）',
@@ -414,10 +422,14 @@ const WORLD_MAP = {
   attackHintPlayer: '玩家城按守城战结算（城墙 / 箭塔 / 城守生效）；胜利后按幸存部队负重掠走可抢部分（四资源 45%、金币 15%，官府差越大抢得越少），对方会收到来袭预警',
   attackHintEnemyWild: '抢占他人的野地：野地战无城墙，打掉对方驻军后地块归你（名额 = 官府等级；名额满则地块变无主）；对方会收到来袭预警，守方没驻军则直接拿下',
   confirmOccupyEnemyWild: '出兵抢占',
-  attackHintEnemyBranch: '攻占他人的分城：守城战打赢一次城防 −35（带冲车降得更多），归零当场换城（名额条件同占 NPC 城）；占领不抢资源，打赢后该城免战 4 小时、城防不回涨，占满一座至少打 3 次隔 8 小时',
+  attackHintEnemyBranch: '攻占他人的分城：打赢一次城防 −40（配足冲车最多再 −15、满额 55，可 2 波破城；不带冲车需 3 波），归零且符合占领条件时换主。未换主时按普通掠夺口径带走 50% 资源（随残部返程入账），并按目标城已建成的官府分档免战：1～3 级 15 分钟、4～6 级 30 分钟、7～9 级 60 分钟、10～12 级 90 分钟、13 级以上 120 分钟（基准时长，随倍速缩放，特殊城例外）。免战期间城防不回涨。',
+  siegeRamNoRam: (durability: number, waves: number) =>
+    `未带冲车：胜后扣 40 城防（当前 ${durability}，预计需 ${waves} 波）；编入 ≥7% 冲车单波扣 50–55（2 波破城）且可破墙`,
+  siegeRamWithRam: (percent: number, damage: number, bonus: number, waves: number) =>
+    `含冲车（占比 ${percent}%）：胜后预计扣 ${damage} 城防（冲车 +${bonus}，预计需 ${waves} 波）`,
   confirmOccupyEnemyBranch: '出兵攻城',
   durabilityRow: (value: number) => `城防值 ${value}/100`,
-  durabilityHint: '守城战打赢一击 −35（冲车最多再 −15）；免战结束后每小时回涨 10；归零一击换主',
+  durabilityHint: '守城战打赢一击 −40（冲车最多再 −15，满额 55）；免战结束后每小时回涨 5；归零一击换主',
   attackHintNpc: '战胜将按幸存部队负重掠夺库存（含金币，库存不再生、掠空就没了；NPC 城池仅支持掠夺，建议先侦察）',
   attackHintOwn: '目标已被本账号占领：此次出征为增援驻军（不战斗）',
   attackNoArmy: '城内没有驻军（军营征兵后可出征）',
@@ -524,6 +536,7 @@ const LEADERBOARD = {
   power: '综合战力',
   territory: '领地数量',
   plunder: '累计掠夺',
+  pvp: '战功榜',
   model: '模型榜',
   nobility: '爵位榜',
   exploration: '探索榜',
@@ -650,6 +663,11 @@ const BATTLE_REPORT = {
   kindPvpRaid: '攻城战（玩家）',
   kindPvpWilderness: '野地争夺（玩家）',
   kindPvpConquest: '攻城夺城（玩家）',
+  /** v129（AISLG-302）：攻方战报的战功行 */
+  meritGained: (value: number) => `获得战功 +${value}`,
+  meritCapped: '今日已对该玩家计过战功，本次不再计分',
+  conquestProtectedUntil: (at: string) => `本次结算城池保护至 ${at}`,
+  conquestLoot: (text: string) => `阶段掠夺：${text}（随残部返程入账）`,
   resultWon: '胜 利',
   resultLost: '战 败',
   roleAttacker: '攻',
@@ -849,6 +867,7 @@ const ERRORS = {
   },
   rename: {
     invalidParams: '名称去掉首尾空白后需为 1..24 字符',
+    fixedCity: '固定城池保留历史名称与编号，不能改名',
     fallback: '改名失败',
   },
   reset: {
@@ -856,7 +875,7 @@ const ERRORS = {
   },
   recruit: {
     troopNotAvailable: '该兵种需要更高等级的军营',
-    eliteTroopLocked: '该兵种是名城专属，只能在占领对应名城的分城军营征募',
+    eliteTroopLocked: '该兵种为固定城专属，只能在占领对应固定城后的当地军营征募',
     insufficientResources: '资源不足以支付本次征募（当前资源见顶栏）',
     insufficientPopulation: '人口不足以征募该数量（人口随时间增长，民房提高上限）',
     queueFull: '征兵队列已满，等队首完成后可再发起',
@@ -987,6 +1006,7 @@ const TRUCE_COPY = {
   startedText: (until: string | null) =>
     until ? `主动免战已开启，至 ${until}（期间别人打不了你，你也不能出兵打玩家）` : '主动免战已开启',
   errAlreadyActive: '主动免战已在生效中，无需重复开启',
+  errItemTruceActive: '当前已有免战牌生效中，请先解除后再开启免费免战',
   errWeeklyUsed: '本周的免战已用过（每周一次免费）',
   errWeeklyUsedLeft: (seconds: number) => {
     const hours = Math.ceil(seconds / 3600);
@@ -994,7 +1014,9 @@ const TRUCE_COPY = {
   },
   errFallback: '开启免战失败，请稍后重试',
   cancelledText: '主动免战已提前解除（本周次数不返还）',
+  itemTruceCancelledText: '免战牌已提前解除（道具与冷却均不返还）',
   errNotActive: '没有生效中的主动免战，无需解除',
+  errItemTruceNotActive: '该城池没有生效中的免战牌可解除',
   errPassive: '城池处于被动免战中（被攻破 / 被抢后的保护），不能主动解除',
   cancelFallback: '提前解除免战失败，请稍后重试',
 };

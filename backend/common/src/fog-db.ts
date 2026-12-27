@@ -1,6 +1,8 @@
+import { phase, addMetric, currentTrace } from './perf';
 // 战争迷雾的数据库读写（AISLG-224）：探索位图的惰性维护、上次看到的地块快照、实时视野来源。
 // 纯几何见 fog.ts；行军探索的写入与简报见 fog-record.ts。
 // 锁序：先城（cities，调用方已锁） → fog_explored（本文件 FOR UPDATE） → world_tiles（只读）。
+import { tileFilter, type TileArea } from './tile-area';
 import type pg from 'pg';
 import {
   FOG_OPENING_RADIUS,
@@ -59,7 +61,7 @@ export interface Coord {
 }
 
 /** 只有城池、NPC 城、有主地块、在野名将落位的地块才写入上次看到的快照（需求第二节） */
-export function isInterestingFact(fact: TileFact): boolean {
+export function isInterestingFact(fact: Pick<TileFact, 'kind' | 'wildFamous' | 'ownerCityId'>): boolean {
   return fact.kind === 'city' || fact.kind === 'npc_city' || fact.ownerCityId !== null || fact.wildFamous;
 }
 
@@ -109,16 +111,21 @@ export async function syncSeenTiles(client: pg.PoolClient, accountId: string, co
   if (coords.length === 0) {
     return [];
   }
+  return phase('seen_ms', () => writeSeen(client, accountId, coords, now));
+}
+
+async function writeSeen(client: pg.PoolClient, accountId: string, coords: readonly Coord[], now: Date) {
   const facts = await loadTileFacts(client, coords, accountId);
   const interesting = facts.filter(isInterestingFact);
   const interestingKeys = new Set(interesting.map((fact) => `${fact.x},${fact.y}`));
   const dropped = coords.filter((coord) => !interestingKeys.has(`${coord.x},${coord.y}`));
   if (dropped.length > 0) {
-    await client.query(
+    const deleted = await client.query(
       `DELETE FROM fog_seen fs USING unnest($2::int[], $3::int[]) AS t(x, y)
-       WHERE fs.account_id = $1 AND fs.x = t.x AND fs.y = t.y`,
-      [accountId, dropped.map((coord) => coord.x), dropped.map((coord) => coord.y)],
+       WHERE fs.account_id = $1 AND fs.x = t.x AND fs.y = t.y AND fs.seen_at <= $4`,
+      [accountId, dropped.map((coord) => coord.x), dropped.map((coord) => coord.y), now],
     );
+    addMetric('seen_deleted', deleted.rowCount ?? 0);
   }
   if (interesting.length > 0) {
     const payload = interesting.map((fact) => ({
@@ -133,23 +140,30 @@ export async function syncSeenTiles(client: pg.PoolClient, accountId: string, co
       wild_famous: fact.wildFamous,
       facility_level: fact.facilityLevel,
     }));
-    await client.query(
+    const changed = await client.query(
       `INSERT INTO fog_seen (account_id, x, y, kind, level, owner_account_id, owner_username, owner_city_id, owner_city_name, wild_famous, facility_level, seen_at)
        SELECT $1, r.x, r.y, r.kind, r.level, r.owner_account_id, r.owner_username, r.owner_city_id, r.owner_city_name, r.wild_famous, r.facility_level, $3
        FROM jsonb_to_recordset($2::jsonb) AS r(x int, y int, kind text, level int, owner_account_id uuid, owner_username text,
                                                owner_city_id uuid, owner_city_name text, wild_famous boolean, facility_level int)
+       ORDER BY r.x, r.y
        ON CONFLICT (account_id, x, y) DO UPDATE SET
          kind = EXCLUDED.kind, level = EXCLUDED.level, owner_account_id = EXCLUDED.owner_account_id,
          owner_username = EXCLUDED.owner_username, owner_city_id = EXCLUDED.owner_city_id,
          owner_city_name = EXCLUDED.owner_city_name, wild_famous = EXCLUDED.wild_famous,
          facility_level = EXCLUDED.facility_level, seen_at = EXCLUDED.seen_at
-       WHERE (fog_seen.kind, fog_seen.level, fog_seen.owner_account_id, fog_seen.owner_username, fog_seen.owner_city_id,
+       WHERE fog_seen.seen_at <= EXCLUDED.seen_at AND ((fog_seen.kind, fog_seen.level, fog_seen.owner_account_id, fog_seen.owner_username, fog_seen.owner_city_id,
               fog_seen.owner_city_name, fog_seen.wild_famous, fog_seen.facility_level) IS DISTINCT FROM
              (EXCLUDED.kind, EXCLUDED.level, EXCLUDED.owner_account_id, EXCLUDED.owner_username, EXCLUDED.owner_city_id,
               EXCLUDED.owner_city_name, EXCLUDED.wild_famous, EXCLUDED.facility_level)
-          OR fog_seen.seen_at < EXCLUDED.seen_at - interval '60 seconds'`,
+          OR fog_seen.seen_at < EXCLUDED.seen_at - interval '60 seconds')
+       ${currentTrace() ? 'RETURNING (xmax = 0) AS inserted' : ''}`,
       [accountId, JSON.stringify(payload), now],
     );
+    if (currentTrace()) {
+      const inserted = changed.rows.filter(r => r.inserted).length;
+      addMetric('seen_inserted', inserted);
+      addMetric('seen_updated', changed.rows.length - inserted);
+    }
   }
   return facts;
 }
@@ -327,7 +341,7 @@ export async function ensureFogState(
       return { bits: newFogBits(), fresh: [], sources };
     }
     const ins = await client.query(
-      `INSERT INTO fog_explored (account_id, bits) VALUES ($1, $2) ON CONFLICT (account_id) DO NOTHING`,
+      `INSERT INTO fog_explored (account_id, bits, reached_at) VALUES ($1, $2, now()) ON CONFLICT (account_id) DO NOTHING`,
       [accountId, Buffer.from(init.bits)],
     );
     row = await client.query(`SELECT bits FROM fog_explored WHERE account_id = $1 FOR UPDATE`, [accountId]);
@@ -342,10 +356,10 @@ export async function ensureFogState(
     for (const index of new Set(changedChunks)) {
       await syncSeenTiles(client, accountId, chunkCoords(index), now);
     }
-    await client.query(`UPDATE fog_explored SET bits = $2, updated_at = now() WHERE account_id = $1`, [
-      accountId,
-      Buffer.from(bits),
-    ]);
+    await client.query(
+      `UPDATE fog_explored SET bits = $2, updated_at = now(), reached_at = now() WHERE account_id = $1`,
+      [accountId, Buffer.from(bits)],
+    );
   }
   return { bits, fresh: changedChunks, sources };
 }
@@ -363,15 +377,13 @@ function mergeSources(bits: Uint8Array, sources: readonly VisionSource[]): numbe
 export async function loadSeenWindow(
   q: Queryable,
   accountId: string,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
+  ...area: TileArea
 ): Promise<Map<string, SeenRow>> {
+  const filter = tileFilter(area, 2);
   const res = await q.query(
     `SELECT x, y, kind, level, owner_account_id, owner_username, owner_city_id, owner_city_name, wild_famous, facility_level, seen_at
-     FROM fog_seen WHERE account_id = $1 AND x >= $2 AND x < $2 + $4 AND y >= $3 AND y < $3 + $5`,
-    [accountId, x, y, w, h],
+     FROM fog_seen WHERE account_id = $1 AND ${filter.sql}`,
+    [accountId, ...filter.values],
   );
   const out = new Map<string, SeenRow>();
   for (const row of res.rows as Array<Record<string, unknown>>) {

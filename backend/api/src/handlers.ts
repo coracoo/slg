@@ -3,14 +3,27 @@
 // - 发起指令的直接结果回给发送连接；同账号其他在线连接收到推送；
 // - 城池操作的校验在事务内加行锁后按最新状态重新校验（玩家 / Agent 同时提交按先后生效）。
 
-import { recordRequest } from './request-stats';
+import { readPoolOf } from './pool-config';
+import { tilePositions } from '../../common/src/batch-tiles';
+import { handleGetTiles } from './handlers-tiles';
+import { parseCitiesStateSelection } from '../../common/src/batch-cities';
+import { handleGetCitiesState } from './handlers-cities-state';
+import { parseGetStateMode } from './get-state-request';
+import { recordQuotaDecision, recordRequest } from './request-stats';
+import { traceRequest } from './request-timing';
+import { metricRole } from './diag-ops';
+import { ensureRateLimitSweeper, rateLimiter, type RateLimitDecision } from './rate-limit';
+import { agentQuotaOrders } from './agent-quota';
+import { agentRateLimitQuota } from '../../common/src/rate-limit-config';
 import pg from 'pg';
 import type { PasswordSignupService } from './password-signup';
 import {
   Op,
   EventType,
   isBuildingKind,
+  isInitiatorRole,
   type ClientFrame,
+  type InitiatorRole,
 } from '../../common/src/protocol';
 import { listEvents, toEventView } from '../../common/src/events';
 import {
@@ -20,7 +33,7 @@ import {
   recordAgentPresence,
 } from './handlers-auth';
 import type { ConnInfo, ConnectionRegistry } from './connections';
-import { readIntInRange, readOptionalNonNegativeInt, readString, respondError, respondOk } from './frames';
+import { readIntInRange, readOptionalNonNegativeInt, readString, requestRateLimit, respondError, respondOk } from './frames';
 import {
   handleBuild,
   handleCancelBuild,
@@ -35,12 +48,12 @@ import { handleGetStratagems, handleCastStratagem } from './handlers-stratagem';
 import { handleCancelDefenseCraft, handleCraftDefense } from './handlers-defense';
 import { handleDismissAssist } from './handlers-assist';
 import {
-  handleEnterBattlefield,
   handleGetBattlefield,
   handleMarchBattlefieldSquad,
   handleSignupBattlefield,
   handleSplitBattlefieldSquad,
 } from './handlers-battlefield';
+import { handleEnterBattlefield } from './handlers-battlefield-entry';
 import { handleBuyBattlefieldItem } from './handlers-battlefield-shop';
 import { handleChainBattlefieldStronghold, handleFireBattlefieldStronghold } from './handlers-battlefield-skill';
 import { handleClaimNobilitySalary, handleGetNobility } from './handlers-nobility';
@@ -65,6 +78,9 @@ import { handleGetMapOverview } from './map-overview';
 import { handleAnnouncementOp } from './handlers-announcement';
 import { handleAllianceOp } from './handlers-alliance';
 import { handleAllianceMarkOp } from './handlers-alliance-mark';
+import { handleCityTransferOp } from './handlers-city-transfer';
+import { handleAllianceRallyOp } from './handlers-alliance-rally';
+import { handleAllianceHelpOp } from './handlers-alliance-help';
 import { readMarchParams } from './march-target';
 import { handleGetMovingTargets } from './handlers-moving';
 import { handleGetYellowTurban } from './handlers-yt';
@@ -72,6 +88,7 @@ import { handleCancelResearch, handleGetTechs, handleResearchTech } from './hand
 import { handleAssignHero, handleDismissHero, handleGetHeroes, handleRecruitHero } from './handlers-hero';
 import { routeHeroGrowthOp } from './handlers-hero-ops';
 import { handleCancelTruce, handleTruce } from './handlers-pvp';
+import { handleItemTruce } from './handlers-item-truce';
 import { handleArenaChallenge, handleGetArena, handleGetArenaReports, handleSetArenaLineup } from './handlers-arena';
 import { handleGetStarTower, handleGetStarTowerReports, handleStarTowerChallenge } from './handlers-star-tower';
 import {
@@ -93,7 +110,6 @@ import { handleChatOp } from './handlers-chat';
 import { handleClaimDaily, handleGetDaily, handleGetSignin, handleSignin } from './handlers-quest';
 import { handleClaimActivity, handleClaimQuest, handleGetActivities, handleGetQuests } from './handlers-quests';
 import { handleGetLeaderboard } from './handlers-leaderboard';
-import { effectiveLevelSql } from '../../common/src/production';
 import { handleAgentDailyReport, handleGetOfflineReport, markPlayerOffline } from './handlers-offline';
 import { touchActive } from '../../common/src/alliance-db';
 import { loadCityState } from './views';
@@ -107,20 +123,24 @@ import { loadItems, loadPaidCounts } from '../../common/src/items-db';
 import { loadIngot } from '../../common/src/ingot-db';
 import { loadPlunderDaily } from '../../common/src/plunder-daily-db';
 import type { PaymentService } from '../../common/src/payments';
-import { handleBuyItem, handleGetItems, agentSlotView } from './handlers-items';
+import { handleBuyItem, handleGetItems, agentSlotView, tradePermitView } from './handlers-items';
 import { handleUseItem } from './handlers-use-item';
 import { handleRedeemCode } from './handlers-redeem';
 import { handleCreateTopup } from './handlers-topup';
 import { handleMoveCity } from './handlers-move-city';
 import { loadMoveCityView } from '../../common/src/move-city-db';
 import { SEASON_GIFT } from '../../common/src/gift';
-import { BRANCH_MIN_GOVERNMENT, branchCityLimit } from '../../common/src/branch-city';
+import { loadBranchCities, branchStandingOf } from '../../common/src/branch-city-db';
+import { BRANCH_MIN_GOVERNMENT, BRANCH_LIMIT_UNLIMITED, ORDINARY_BRANCH_LIMIT, ordinaryBranchDenial } from '../../common/src/branch-city';
+import { loadFixedCities } from '../../common/src/fixed-city-db';
 import { FAMOUS_CITY_LIMIT } from '../../common/src/famous-tenure';
 import { handleGetSeason, handleGetHallOfFame, respondMaintenance } from './handlers-season';
 import { maintenanceActive } from './maintenance-gate';
 
 export interface HandlerContext {
   pool: pg.Pool;
+  /** 高频只读查询独立连接池（AISLG-319）；单测不传时回退到 pool */
+  readPool?: pg.Pool;
   registry: ConnectionRegistry;
   /** 微信扫码登录服务（v43；单元测试可不提供，此时相关协议返回 WX_UNAVAILABLE） */
   wx?: WxService;
@@ -172,41 +192,86 @@ export async function handleMessage(ctx: HandlerContext, conn: ConnInfo, raw: st
   }
   const op = clientFrame.op;
   recordRequest(op, conn.accountId);
-  const data =
-    clientFrame.data !== null && typeof clientFrame.data === 'object'
-      ? (clientFrame.data as Record<string, unknown>)
-      : undefined;
+  // AISLG-327：整段请求（含登录前校验与限流判定）都计入 op×角色 耗时 / 结果统计；
+  // DIAG_LOG=0 时 traceRequest 直接执行，不建上下文。
+  return traceRequest(op, metricRole(conn.role), conn.accountId, ctx.pool, async () => {
+    const data =
+      clientFrame.data !== null && typeof clientFrame.data === 'object'
+        ? (clientFrame.data as Record<string, unknown>)
+        : undefined;
 
-  if (conn.accountId && op === Op.LOGIN) {
-    respondError(ctx.registry, conn, op, seq, 'ALREADY_LOGGED_IN');
-    return;
-  }
-  if (!conn.accountId && !PRE_AUTH_OPS.has(op)) {
-    respondError(ctx.registry, conn, op, seq, 'NOT_LOGGED_IN');
-    return;
-  }
-
-  try {
-    // v65（AISLG-134）：换季维护态下拒绝游戏类协议（维护态缓存约 2 秒，见 maintenance-gate.ts）
-    if (!MAINTENANCE_EXEMPT_OPS.has(op) && (await maintenanceActive(ctx.pool))) {
-      respondMaintenance(ctx, conn, op, seq);
+    if (conn.accountId && op === Op.LOGIN) {
+      respondError(ctx.registry, conn, op, seq, 'ALREADY_LOGGED_IN');
       return;
     }
-    // v24（AISLG-58）：城池类协议可选带 cityId（缺省 = 主城）；归属校验失败按参数错误拒绝
-    let cityId: string | undefined;
-    if (CITY_SCOPED_OPS.has(op) && data?.cityId !== undefined && data?.cityId !== null) {
-      const owned = typeof data.cityId === 'string' ? await ownCityId(ctx, conn.accountId as string, data.cityId) : null;
-      if (owned === null) {
-        respondError(ctx.registry, conn, op, seq, 'INVALID_PARAMS');
+    if (!conn.accountId && !PRE_AUTH_OPS.has(op)) {
+      respondError(ctx.registry, conn, op, seq, 'NOT_LOGGED_IN');
+      return;
+    }
+
+    // AISLG-295：按账号限速（登录、登出与登录前协议不计数）；被拒不进入业务处理
+    const points = op === Op.GET_TILES ? tilePositions(data?.positions, data?.detail) : null;
+    let decision: RateLimitDecision | undefined;
+    if (conn.accountId && op !== Op.LOGOUT && !PRE_AUTH_OPS.has(op)) {
+      ensureRateLimitSweeper();
+      const role = conn.role === 'agent' ? 'agent' : 'player';
+      const detail = data?.detail === true;
+      // AISLG-318：幕僚令（最多计 3 张）提升 Agent 额度；缓存读取，不在这里查库
+      const bonusOrders = role === 'agent' ? agentQuotaOrders(ctx.pool, conn.accountId) : 0;
+      const quota = bonusOrders > 0 ? agentRateLimitQuota(bonusOrders) : undefined;
+      decision = rateLimiter.check(conn.accountId, role, op, points?.length, detail, quota);
+      recordQuotaDecision(role, op, detail, decision);
+    }
+    return requestRateLimit.run(decision?.rateLimit, async () => {
+      if (decision && !decision.allowed) {
+        respondError(ctx.registry, conn, op, seq, 'RATE_LIMITED', { retryAfterMs: decision.retryAfterMs });
         return;
       }
-      cityId = owned;
-    }
-    await runWithCity(cityId, () => dispatchOp(ctx, conn, op, seq, data));
-  } catch (err) {
-    console.error('handleMessage error op=%d:', op, err);
-    respondError(ctx.registry, conn, op, seq, 'INTERNAL');
+      try {
+        await routeOp(ctx, conn, op, seq, data, points);
+      } catch (err) {
+        console.error('handleMessage error op=%d:', op, err);
+        respondError(ctx.registry, conn, op, seq, 'INTERNAL');
+      }
+    });
+  });
+}
+
+/** 维护态拦截 → cityId 归属校验 → 分发 */
+async function routeOp(
+  ctx: HandlerContext,
+  conn: ConnInfo,
+  op: number,
+  seq: number | undefined,
+  data: Record<string, unknown> | undefined,
+  points: ReturnType<typeof tilePositions>,
+): Promise<void> {
+  // v65（AISLG-134）：换季维护态下拒绝游戏类协议（维护态缓存约 2 秒，见 maintenance-gate.ts）
+  if (!MAINTENANCE_EXEMPT_OPS.has(op) && (await maintenanceActive(ctx.pool))) {
+    respondMaintenance(ctx, conn, op, seq);
+    return;
   }
+  if (op === Op.GET_TILES) return handleGetTiles(ctx, conn, seq, points, data?.detail === true);
+  // v149（AISLG-328）：多城经营状态批量查询；参数校验失败与普通无效请求一样占 1 份状态额度
+  if (op === Op.GET_CITIES_STATE) {
+    const selection = parseCitiesStateSelection(data);
+    if (!selection) {
+      respondError(ctx.registry, conn, op, seq, 'INVALID_PARAMS');
+      return;
+    }
+    return handleGetCitiesState(ctx, conn, seq, selection);
+  }
+  // v24（AISLG-58）：城池类协议可选带 cityId（缺省 = 主城）；归属校验失败按参数错误拒绝
+  let cityId: string | undefined;
+  if (CITY_SCOPED_OPS.has(op) && data?.cityId !== undefined && data?.cityId !== null) {
+    const owned = typeof data.cityId === 'string' ? await ownCityId(ctx, conn.accountId as string, data.cityId) : null;
+    if (owned === null) {
+      respondError(ctx.registry, conn, op, seq, 'INVALID_PARAMS');
+      return;
+    }
+    cityId = owned;
+  }
+  await runWithCity(cityId, () => dispatchOp(ctx, conn, op, seq, data));
 }
 
 /** 校验 cityId 属于该账号（格式非法或非本账号的城返回 null） */
@@ -214,7 +279,7 @@ async function ownCityId(ctx: HandlerContext, accountId: string, cityId: string)
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cityId)) {
     return null;
   }
-  const res = await ctx.pool.query(`SELECT id FROM cities WHERE id = $1 AND account_id = $2`, [cityId, accountId]);
+  const res = await readPoolOf(ctx).query(`SELECT id FROM cities WHERE id = $1 AND account_id = $2`, [cityId, accountId]);
   return res.rowCount ? cityId : null;
 }
 
@@ -233,7 +298,7 @@ async function dispatchOp(
       await handleLogout(ctx, conn, op, seq);
       break;
     case Op.GET_STATE:
-      await handleGetState(ctx, conn, op, seq);
+      await handleGetState(ctx, conn, op, seq, data);
       break;
     case Op.GET_EVENTS:
       await handleGetEvents(ctx, conn, data, op, seq);
@@ -277,6 +342,28 @@ async function dispatchOp(
     case Op.ALLIANCE_MARK_REMOVE:
     case Op.GET_ALLIANCE_MARKS:
       await handleAllianceMarkOp(ctx, conn, op, seq, data);
+      break;
+    case Op.GET_CITY_TRANSFERS:
+    case Op.CITY_TRANSFER_CREATE:
+    case Op.CITY_TRANSFER_CANCEL:
+    case Op.CITY_TRANSFER_RESPOND:
+      await handleCityTransferOp(ctx, conn, op, seq, data);
+      break;
+    case Op.GET_ALLIANCE_RALLIES:
+    case Op.ALLIANCE_RALLY_CREATE:
+    case Op.ALLIANCE_RALLY_JOIN:
+    case Op.ALLIANCE_RALLY_LEAVE:
+    case Op.ALLIANCE_RALLY_KICK:
+    case Op.ALLIANCE_RALLY_DISBAND:
+    case Op.ALLIANCE_RALLY_LAUNCH:
+    case Op.ALLIANCE_RALLY_RECALL:
+      await handleAllianceRallyOp(ctx, conn, op, seq, data);
+      break;
+    case Op.GET_ALLIANCE_HELPS:
+    case Op.ALLIANCE_HELP_REQUEST:
+    case Op.ALLIANCE_HELP_CANCEL:
+    case Op.ALLIANCE_HELP_DONATE:
+      await handleAllianceHelpOp(ctx, conn, op, seq, data);
       break;
     case Op.GET_TILE: {
       const x = data?.x;
@@ -525,6 +612,9 @@ async function dispatchOp(
       // v90（AISLG-222）：礼金买道具
       await handleBuyItem(ctx, conn, op, seq, data);
       break;
+    case Op.CANCEL_CITY_TRUCE:
+      await handleItemTruce(ctx, conn, op, seq, data, true);
+      return;
     case Op.USE_ITEM:
       // v126（AISLG-291）：使用道具（目前只有幕僚令）
       await handleUseItem(ctx, conn, op, seq, data);
@@ -716,7 +806,14 @@ async function handleGetState(
   conn: ConnInfo,
   op: number,
   seq: number | undefined,
+  data: Record<string, unknown> | undefined,
 ): Promise<void> {
+  // v150（AISLG-329）：cityOnly 缺省 = 完整模式；true 时只返回 city，跳过账号级公共查询
+  const mode = parseGetStateMode(data);
+  if (!mode.ok) {
+    respondError(ctx.registry, conn, op, seq, 'INVALID_PARAMS');
+    return;
+  }
   const accountId = conn.accountId as string;
   const city = await loadCityState(ctx.pool, accountId);
   if (!city) {
@@ -724,32 +821,34 @@ async function handleGetState(
     respondError(ctx.registry, conn, op, seq, 'INTERNAL');
     return;
   }
+  if (mode.cityOnly) {
+    respondOk(ctx.registry, conn, op, seq, { city });
+    return;
+  }
   // v12：附带账号全部城池（主城在前；占领 NPC 城池后出现分城），供客户端定位与展示；
   // v24（AISLG-58）：level = 各城官府等级；branch 给出分城名额与占领门槛
-  const citiesRes = await ctx.pool.query(
-    `SELECT c.id, c.name, COALESCE(${effectiveLevelSql('g.level', "'government'", 'c.famous_name')}, 0)::int AS level, c.x, c.y,
-            c.famous_name
-     FROM cities c LEFT JOIN city_buildings g ON g.city_id = c.id AND g.kind = 'government'
-     WHERE c.account_id = $1 ORDER BY c.created_at`,
-    [accountId],
-  );
-  const cities = citiesRes.rows.map((row: { id: string; name: string; level: number; x: number | null; y: number | null; famous_name: string | null }, index: number) => ({
+  const branchCities = await loadBranchCities(ctx.pool, accountId);
+  const standing = branchStandingOf(branchCities);
+  const cities = branchCities.map((row, index) => ({
     id: row.id,
     name: row.name,
     level: row.level,
     x: row.x,
     y: row.y,
     isMain: index === 0,
+    kind: row.kind,
+    fixedCityId: row.fixed_city_id,
     title: cityTitle(row.level, index === 0),
     nobility: city?.nobility ?? { index: 0, name: '平民' },
   }));
-  const mainGovernment = cities[0]?.level ?? 0;
   const branch = {
-    count: Math.max(0, cities.length - 1),
-    limit: branchCityLimit(mainGovernment),
+    count: standing.branchCount,
+    limit: BRANCH_LIMIT_UNLIMITED,
+    ordinaryCount: standing.ordinaryCount,
+    ordinaryLimit: ORDINARY_BRANCH_LIMIT,
+    ordinaryDenial: ordinaryBranchDenial(standing.mainGovernment, standing.ordinaryCount),
     minGovernment: BRANCH_MIN_GOVERNMENT,
-    // v111（AISLG-259）：名城任期轮换——现有名城数与同时可占上限（前端据此在出征前提示「已占名城」）
-    famousCount: citiesRes.rows.filter((row: { famous_name: string | null }) => row.famous_name !== null).length,
+    famousCount: standing.famousCount,
     famousLimit: FAMOUS_CITY_LIMIT,
   };
   // v82（AISLG-205）：设为主城的冷却 / 来袭 / 逐城不可设原因，供前端置灰
@@ -763,14 +862,19 @@ async function handleGetState(
   const ingot = await loadIngot(ctx.pool, accountId);
   // v126（AISLG-291）：幕僚令生效到的时刻（Agent 连接上限 +1；未生效为 null）
   const agentSlot = await agentSlotView(ctx, accountId);
+  // v168（AISLG-349）：通商令生效截止时刻（交易所每日成交上限 +50 万×缩放、挂单上限 +5；未生效为 null）
+  const tradePermit = await tradePermitView(ctx, accountId);
   // v91（AISLG-220）：逐城迁城不可迁原因、出限截止时刻与两种令的持有数
   const moveCity = await loadMoveCityView(ctx.pool, accountId, items);
   // v118 / v122（AISLG-270 / AISLG-275）：今日掠夺次数（野地与 NPC 城合计）与下一次的收益倍数（超门槛递减）
   const plunderDaily = await loadPlunderDaily(ctx.pool, accountId, new Date());
+  // v143（AISLG-316）：本季 50 座固定城与当前归属（无主时 ownerId / ownerName 为 null；本人另有 mine）
+  const fixedCities = await loadFixedCities(ctx.pool, accountId);
   respondOk(ctx.registry, conn, op, seq, {
     city,
     cities,
     branch,
+    fixedCities,
     capitalSwap,
     plunderDaily,
     gift,
@@ -779,6 +883,7 @@ async function handleGetState(
     paidCounts,
     ingot,
     ...agentSlot,
+    ...tradePermit,
     moveCity,
   });
 }
@@ -797,10 +902,20 @@ async function handleGetEvents(
     respondError(ctx.registry, conn, op, seq, 'INVALID_PARAMS');
     return;
   }
-  const rows = await listEvents(ctx.pool, conn.accountId as string, {
+  const rawExclude = data?.excludeInitiator;
+  let excludeInitiator: InitiatorRole | undefined;
+  if (rawExclude !== undefined && rawExclude !== null) {
+    if (!isInitiatorRole(rawExclude)) {
+      respondError(ctx.registry, conn, op, seq, 'INVALID_PARAMS');
+      return;
+    }
+    excludeInitiator = rawExclude;
+  }
+  const rows = await listEvents(readPoolOf(ctx), conn.accountId as string, {
     limit,
     beforeId,
     sinceId,
+    excludeInitiator,
   });
   respondOk(ctx.registry, conn, op, seq, { events: rows.map(toEventView) });
 }

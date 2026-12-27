@@ -42,6 +42,9 @@ import {
   type SeasonPushData,
   type PushAllianceStateData,
   type PushAllianceMarkData,
+  type PushCityTransferData,
+  type PushAllianceRallyData,
+  type PushAllianceHelpData,
   PLAYER_REPLACED_CLOSE_CODE,
 } from '../api/protocol';
 import { buildErrorText, formatClock, loginErrorText, renameErrorText, toSessionEvent } from '../api/mapping';
@@ -87,6 +90,9 @@ import { useCityList, type CityList } from './useCityList';
 import { useSeasonSession, type SeasonSession } from './seasonSession';
 import { useAllianceSession, type AllianceSession } from './allianceSession';
 import { useAllianceMarks, type AllianceMarksSession } from './allianceMarks';
+import { useCityTransferSession, type CityTransferSession } from './cityTransferSession';
+import { useAllianceRallySession, type AllianceRallySession } from './allianceRallySession';
+import { useAllianceHelpSession, type AllianceHelpSession } from './allianceHelpSession';
 import { useHallOfFame, type HallOfFameSession } from './hallOfFame';
 import { useStratagemSession, type StratagemSession } from './stratagemSession';
 import { useItemsSession, type ItemsSession } from './itemsSession';
@@ -189,6 +195,8 @@ export interface GameSession {
   startTruce: () => Promise<string | null>;
   /** 提前解除主动免战（v71，AISLG-190）：本周次数不返还；成功返回 null，失败返回人读错误 */
   cancelTruce: () => Promise<string | null>;
+  /** 提前解除指定城池的道具免战（v158，AISLG-342）：道具与账号共享冷却不返还 */
+  cancelCityTruce: (cityId: string) => Promise<string | null>;
   /** 城池改名；成功返回 null，失败返回人读错误（弹窗内展示） */
   renameCity: (name: string) => Promise<string | null>;
   /** 放弃分城（v57，AISLG-153）：成功后当前城回到主城 */
@@ -251,6 +259,9 @@ export interface GameSession {
   /** 联盟（v66 起，AISLG-186 F1）：我的联盟 / 列表 / 管理操作 / 面板开合与红点 */
   alliance: AllianceSession;
   allianceMarks: AllianceMarksSession;
+  cityTransfers: CityTransferSession;
+  allianceRallies: AllianceRallySession;
+  allianceHelps: AllianceHelpSession;
   /** 赛季（v65 AISLG-134）：当前赛季 / 荣誉 / 预告弹窗 / 换季遮罩与新赛季提示 */
   season: SeasonSession;
   /** 名人堂（v65 AISLG-134）：赛季列表 / 榜种 / 分页累积 */
@@ -271,6 +282,8 @@ export interface GameSession {
   luoyang: LuoyangSession;
   /** 加载更早的一页事件（滚动到底部触发；游标 = 已加载的最小服务端事件 id） */
   loadOlderEvents: () => Promise<void>;
+  /** 按条件查询事件（v166 AISLG-347 情报页服务端排除 agent 用；失败或断线返回 null） */
+  queryEvents: (opts: { limit?: number; beforeId?: number; sinceId?: number; excludeInitiator?: 'player' | 'agent' }) => Promise<EventView[] | null>;
   /** 账号安全（v43）：Agent 令牌签发 / 吊销、微信绑定状态刷新 */
   security: AccountSecurity;
   /** 微信扫码登录（v43）：建立未登录连接给二维码用；扫码确认后拿会话令牌走令牌登录 */
@@ -330,6 +343,8 @@ export function useGameSession(): GameSession {
   const backoffRef = useRef(new ReconnectBackoff());
   const reconnectingNowRef = useRef(false);
   const syncTimerRef = useRef<number | null>(null);
+  // v128（AISLG-295）：GET_STATE 被限速时只挂一次延后重拉，避免战斗推送密集时城池面板停在旧状态
+  const stateRetryTimerRef = useRef<number | null>(null);
   const aliveRef = useRef(true);
   // GitHub 授权回跳的绑定 / 失败结果（v45）：登录成功后作为本地事件补显（见 tokenLogin）
   const oauthNoticeRef = useRef<string | null>(null);
@@ -360,6 +375,10 @@ export function useGameSession(): GameSession {
     if (syncTimerRef.current !== null) {
       window.clearTimeout(syncTimerRef.current);
       syncTimerRef.current = null;
+    }
+    if (stateRetryTimerRef.current !== null) {
+      window.clearTimeout(stateRetryTimerRef.current);
+      stateRetryTimerRef.current = null;
     }
   }, []);
 
@@ -469,6 +488,18 @@ export function useGameSession(): GameSession {
         if (res.ok && view) {
           setCity(view);
           applyCityList(res.data);
+        } else if (res.error?.code === 'RATE_LIMITED' && stateRetryTimerRef.current === null) {
+          const wait = field<number>(res.data, 'retryAfterMs') ?? 2000;
+          stateRetryTimerRef.current = window.setTimeout(() => {
+            stateRetryTimerRef.current = null;
+            void client.request(Op.GET_STATE).then((again) => {
+              const fresh = field<CityView>(again.data, 'city');
+              if (again.ok && fresh && aliveRef.current) {
+                setCity(fresh);
+                applyCityList(again.data);
+              }
+            });
+          }, wait);
         }
       })(),
       (async () => {
@@ -556,7 +587,7 @@ export function useGameSession(): GameSession {
   // 计谋切片（v86 AISLG-211）：定义 / 计谋令 / 逐武将预览 / 施计动作 / 被施计警报
   const stratagem = useStratagemSession(clientRef, { scheduleSync });
   const { clear: stratagemClear, onPush: onStratagemPush } = stratagem;
-  const items = useItemsSession(clientRef, { applyItems: applyCityItems });
+  const items = useItemsSession(clientRef, { applyItems: applyCityItems, onTruceChanged: scheduleSync });
   const { clear: itemsClear } = items;
   const topup = useTopupSession(clientRef, {
     ingot: cityList.ingot,
@@ -593,8 +624,13 @@ export function useGameSession(): GameSession {
   const nobility = useNobilitySession({ clientRef, connected: connection === 'online' });
   const { clear: nobilityClear } = nobility;
 
-  // 玩家交易所切片（v78，AISLG-196）：挂单列表 / 我的挂单与成交，写操作后刷新城池
-  const market = useMarketSession({ clientRef, connected: connection === 'online', scheduleSync });
+  // 玩家交易所切片（v78，AISLG-196）：挂单列表 / 我的挂单与成交，写操作后刷新城池；通商令生效变化时联动刷新额度（AISLG-349）
+  const market = useMarketSession({
+    clientRef,
+    connected: connection === 'online',
+    tradePermitUntil: cityList.tradePermitUntil,
+    scheduleSync,
+  });
   const { clear: marketClear } = market;
 
   // 洛阳争夺切片（v79，AISLG-200）
@@ -614,6 +650,12 @@ export function useGameSession(): GameSession {
   // 联盟地图标记（AISLG-184 / F2）：随所在联盟加载；PUSH_ALLIANCE_MARK 增量合并；离盟 / 登出清空
   const allianceMarks = useAllianceMarks(clientRef, connection === 'online', alliance.state?.alliance?.id ?? null, alliance.state?.myRole ?? null);
   const { clear: allianceMarksClear, onPush: onAllianceMarkPush } = allianceMarks;
+  const cityTransfers = useCityTransferSession(clientRef, connection === 'online', Boolean(alliance.state?.alliance));
+  const { clear: cityTransfersClear, onPush: onCityTransferPush } = cityTransfers;
+  const allianceRallies = useAllianceRallySession(clientRef, connection === 'online', Boolean(alliance.state?.alliance));
+  const { clear: allianceRalliesClear, onPush: onAllianceRallyPush } = allianceRallies;
+  const allianceHelps = useAllianceHelpSession(clientRef, connection === 'online', Boolean(alliance.state?.alliance), account?.accountId ?? null);
+  const { clear: allianceHelpsClear, onPush: onAllianceHelpPush } = allianceHelps;
   const { checkOfflineReportRef, fetchServerBroadcasts, eventBroadcasts, onBroadcastPush, onNpcWarningPush, onFactionSiegePush, resetNpcWarnings } = extras;
   const chat = useChat({
     clientRef,
@@ -646,7 +688,9 @@ export function useGameSession(): GameSession {
         // v12：行军状态变化（其他连接发起的出征 / 到达结算 / 返程回城）乐观合并 + 地图刷新；
         // 侦察行军到达时另拉一轮侦察记录（v23 AISLG-62）
         const data = frame.data as unknown as MarchStatePushData;
-        setCity((prev) => (prev && data.march.fromCityId === prev.id ? applyMarchPush(prev, data.reason, data.march) : prev));
+        if (data.march) {
+          setCity((prev) => (prev && data.march.fromCityId === prev.id ? applyMarchPush(prev, data.reason, data.march) : prev));
+        }
         onMarchPush(data.reason === 'march_arrived' && data.march?.purpose === 'scout');
       } else if (frame.op === Op.PUSH_TILE_STATE) {
         // v12：地块归属 / 驻军变化 → 更新地图窗口并刷新选中详情
@@ -706,6 +750,18 @@ export function useGameSession(): GameSession {
         // 联盟地图标记变化（AISLG-184）：增量并入标记列表，不触发按需查询
         onAllianceMarkPush(frame.data as unknown as PushAllianceMarkData);
         return;
+      } else if (frame.op === Op.PUSH_CITY_TRANSFER) {
+        // 固定城联盟转让状态变更（v162，AISLG-343）
+        onCityTransferPush(frame.data as unknown as PushCityTransferData);
+        return;
+      } else if (frame.op === Op.PUSH_ALLIANCE_RALLY) {
+        // 联盟集结状态变化（v167，AISLG-348）
+        onAllianceRallyPush(frame.data as unknown as PushAllianceRallyData);
+        return;
+      } else if (frame.op === Op.PUSH_ALLIANCE_HELP) {
+        // 联盟资源求助状态变化（v168，AISLG-350）
+        onAllianceHelpPush(frame.data as unknown as PushAllianceHelpData);
+        return;
       } else if (frame.op === Op.PUSH_ANNOUNCEMENT) {
         // v60（AISLG-162）：新公告——重拉列表与红点；强提醒在切片内弹窗（不记本地事件）
         onAnnouncementPush(frame.data as unknown as PushAnnouncementData);
@@ -729,9 +785,12 @@ export function useGameSession(): GameSession {
           x: data.x,
           y: data.y,
           target: data.target,
+          ...(data.targetCityId ? { targetCityId: data.targetCityId } : {}),
+          ...(data.targetCityName ? { targetCityName: data.targetCityName } : {}),
           terrain: data.terrain ?? null,
           level: data.level ?? 0,
           ...(data.attacker ? { attacker: data.attacker } : {}),
+          ...(data.rally ? { rally: data.rally } : {}),
           armyMin: data.armyMin,
           armyMax: data.armyMax,
           ...(data.intel ? { intel: data.intel } : {}),
@@ -767,7 +826,19 @@ export function useGameSession(): GameSession {
         } else if (data.reason === 'items_changed') {
           // v90（AISLG-222）：道具背包 / 礼金变化（其他连接买了道具、或消耗方扣了道具）：按推送直接更新，不重拉
           const push = frame.data as unknown as ItemsStatePushData;
-          applyCityItems({ items: push.items, paidCounts: push.paidCounts, gift: push.gift, ingot: push.ingot, agentSlotUntil: push.agentSlotUntil, agentSlotCount: push.agentSlotCount, agentConnLimit: push.agentConnLimit });
+          applyCityItems({
+            items: push.items,
+            paidCounts: push.paidCounts,
+            gift: push.gift,
+            ingot: push.ingot,
+            agentSlotUntil: push.agentSlotUntil,
+            agentSlotCount: push.agentSlotCount,
+            agentConnLimit: push.agentConnLimit,
+            ...(push.tradePermitUntil !== undefined ? { tradePermitUntil: push.tradePermitUntil } : {}),
+            ...(push.itemTruceCityId !== undefined ? { itemTruceCityId: push.itemTruceCityId } : {}),
+            ...(push.itemTruceUntil !== undefined ? { itemTruceUntil: push.itemTruceUntil } : {}),
+            ...(push.itemTruceNextAt !== undefined ? { itemTruceNextAt: push.itemTruceNextAt } : {}),
+          });
         } else if (data.reason === 'ingot_changed' && typeof data.ingot === 'number') {
           // v108（AISLG-251）：充值到账（付款成功后服务端入账推送）：更新元宝余额，比旧的多时提示到账
           onIngotPush((frame.data as unknown as IngotStatePushData).ingot);
@@ -804,7 +875,7 @@ export function useGameSession(): GameSession {
       }
       scheduleSync();
     },
-    [scheduleSync, syncAll, applyCityItems, onIngotPush, onMarchPush, onTilePush, onBattleReportPush, onBattleReportCommentPush, onBroadcastPush, onNpcWarningPush, onFactionSiegePush, fetchFactions, onTechPush, onArenaPush, onHeroPush, onMovingPush, onYtPush, onBattlefieldPush, onAnnouncementPush, onSeasonPush, onAlliancePush, onAllianceMarkPush, onStratagemPush],
+    [scheduleSync, syncAll, applyCityItems, onIngotPush, onMarchPush, onTilePush, onBattleReportPush, onBattleReportCommentPush, onBroadcastPush, onNpcWarningPush, onFactionSiegePush, fetchFactions, onTechPush, onArenaPush, onHeroPush, onMovingPush, onYtPush, onBattlefieldPush, onAnnouncementPush, onSeasonPush, onAlliancePush, onAllianceMarkPush, onCityTransferPush, onAllianceRallyPush, onStratagemPush],
   );
 
   const ensureClient = useCallback((): ApiClient => {
@@ -883,6 +954,9 @@ export function useGameSession(): GameSession {
       moveCityCancelPick();
       allianceClear();
       allianceMarksClear();
+      cityTransfersClear();
+      allianceRalliesClear();
+      allianceHelpsClear();
       clientRef.current?.close();
       clientRef.current = null;
     },
@@ -921,7 +995,10 @@ export function useGameSession(): GameSession {
     moveCityCancelPick();
     allianceClear();
     allianceMarksClear();
-  }, [resetCityList, resetNpcWarnings, resetAnnouncements, worldClear, techClear, arenaClear, starTowerClear, heroClear, movingClear, ytClear, factionClear, battlefieldClear, nobilityClear, marketClear, luoyangClear, questClear, hallClear, allianceClear, allianceMarksClear, topupClear, redeemClear, moveCityCancelPick]);
+    cityTransfersClear();
+    allianceRalliesClear();
+    allianceHelpsClear();
+  }, [resetCityList, resetNpcWarnings, resetAnnouncements, worldClear, techClear, arenaClear, starTowerClear, heroClear, movingClear, ytClear, factionClear, battlefieldClear, nobilityClear, marketClear, luoyangClear, questClear, hallClear, allianceClear, allianceMarksClear, cityTransfersClear, allianceRalliesClear, allianceHelpsClear, topupClear, redeemClear, moveCityCancelPick]);
 
   const scheduleReconnect = useCallback(() => {
     if (reconnectTimerRef.current !== null || !aliveRef.current) {
@@ -1531,7 +1608,7 @@ export function useGameSession(): GameSession {
   );
 
   // 主动免战（v38 AISLG-122）：成功后 shield 随防抖按需查询对齐
-  const { startTruce, cancelTruce } = useMemo(
+  const { startTruce, cancelTruce, cancelCityTruce } = useMemo(
     () => createTruceAction({ clientRef, appendLocalEvent, scheduleSync }),
     [appendLocalEvent, scheduleSync],
   );
@@ -1708,6 +1785,26 @@ export function useGameSession(): GameSession {
     }
   }, [eventsExhausted]);
 
+  /** 按条件查询事件（v166 AISLG-347：供情报页传 excludeInitiator='agent' 做服务端过滤） */
+  const queryEvents = useCallback(
+    async (opts: { limit?: number; beforeId?: number; sinceId?: number; excludeInitiator?: 'player' | 'agent' }): Promise<EventView[] | null> => {
+      const client = clientRef.current;
+      if (!client?.connected || !accountRef.current) {
+        return null;
+      }
+      try {
+        const res = await client.request(Op.GET_EVENTS, opts);
+        if (!res.ok) {
+          return null;
+        }
+        return (field<EventView[]>(res.data, 'events') ?? []) as EventView[];
+      } catch {
+        return null;
+      }
+    },
+    [],
+  );
+
   /** 切换当前操作的城池（v24）：请求层随之给城池类协议注入 cityId；清掉旧城状态后立即重拉 */
   const { select: selectCity } = cityList;
   const switchCity = useCallback(
@@ -1760,6 +1857,7 @@ export function useGameSession(): GameSession {
     exchangeGold,
     startTruce,
     cancelTruce,
+    cancelCityTruce,
     renameCity,
     discardCity,
     setCapital,
@@ -1779,6 +1877,9 @@ export function useGameSession(): GameSession {
     announcements,
     alliance,
     allianceMarks,
+    cityTransfers,
+    allianceRallies,
+    allianceHelps,
     season,
     hallOfFame,
     moving,
@@ -1789,6 +1890,7 @@ export function useGameSession(): GameSession {
     market,
     luoyang,
     loadOlderEvents,
+    queryEvents,
     security,
     connectForWechat,
     loginWithWechatToken,

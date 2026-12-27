@@ -7,7 +7,7 @@ import pg from 'pg';
 import { ensureSchema } from '../common/src/db';
 import { setTimeScaleCache } from '../common/src/time-scale';
 import { setFogEnabledCache } from '../common/src/fog-config';
-import { EventType, Op, type InitiatorRole } from '../common/src/protocol';
+import { EventType, Op, type TileDetailView, type InitiatorRole } from '../common/src/protocol';
 import type { ConnectionRegistry, ConnInfo } from '../api/src/connections';
 import { handleMessage, type HandlerContext } from '../api/src/handlers';
 import { handleGetMapOverview } from '../api/src/map-overview';
@@ -218,6 +218,168 @@ describe('战争迷雾复核修复（需 TEST_DATABASE_URL）', { skip: dbUrl ? 
     assert.deepEqual(after, before);
   });
 
+  test('批量详情保留野地守军、掠夺时间与已侦察 NPC 库存，摘要不带详情', async () => {
+    const positions = [{ x: 701, y: 700 }, { x: 702, y: 700 }, { x: 703, y: 700 }];
+    await tile(701, 700, { kind: 'wilderness', level: 4 });
+    await tile(702, 700, { kind: 'npc_city', level: 3 });
+    await tile(703, 700, { kind: 'npc_city', level: 3 });
+    await pool.query(`UPDATE world_tiles SET plundered_at = now() WHERE x = 701 AND y = 700`);
+    await pool.query(`UPDATE world_tiles SET npc = '{}' WHERE x = 702 AND y = 700`);
+    await pool.query(`INSERT INTO tile_army (x,y,troop,count) VALUES (701,700,'militia',17)`);
+    await pool.query(`INSERT INTO scout_intel (account_id,x,y,detail,scouted_at)
+      VALUES ($1,702,700,'{"garrison":{"militia":42},"npcStock":{"gold":123}}',now())`, [A]);
+    const batch = await send(A, Op.GET_TILES, { positions, detail: true });
+    const tiles = batch.res.data?.tiles as TileDetailView[];
+    assert.equal(tiles.length, 3);
+    for (const [i, point] of positions.entries()) {
+      assert.deepEqual(tiles[i], (await send(A, Op.GET_TILE, point)).res.data?.tile);
+    }
+    assert.ok(tiles[0].plunderedAt && tiles[0].wilderness && tiles[0].nativePower > 0);
+    assert.equal(tiles[0].garrisonDetail.militia, 17);
+    assert.equal(tiles[1].npc?.stock.gold, 123);
+    assert.equal(tiles[1].garrisonDetail.militia, 42);
+    assert.equal(tiles[2].npc, null);
+    assert.equal(tiles[2].garrison, 0);
+    assert.deepEqual(batch.res.data?.visibility, [
+      { ...positions[0], status: 'visible', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'live' },
+      { ...positions[1], status: 'visible', hasTile: true, seenAt: null, scoutedAt: tiles[1].scoutedAt, garrisonSource: 'scout' },
+      { ...positions[2], status: 'visible', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'unknown' },
+    ]);
+    const summary = await send(A, Op.GET_TILES, { positions, detail: false });
+    assert.equal(Object.hasOwn(summary.res.data ?? {}, 'visibility'), false);
+    assert.ok((summary.res.data?.tiles as object[]).every(t => !('garrisonDetail' in t)));
+  });
+
+  test('GET_TILES 混合实时、快照与黑雾，只返回指定的坐标对并保持首次输入顺序', async () => {
+    const explored = { x: 746, y: 700 };
+    const hidden = { x: 900, y: 900 };
+    const live = { x: 701, y: 700 };
+    const missing = { x: 901, y: 901 };
+    await tile(746, 700, { kind: 'wilderness', level: 3, owner: cityA });
+    await tile(701, 700, { kind: 'wilderness', level: 4 });
+    await send(A, Op.GET_TILES, { positions: [explored] });
+    await tile(746, 700, { kind: 'city', level: 0, owner: cityC });
+    const positions = [explored, hidden, live, explored];
+    const query = async () => (await send(A, Op.GET_TILES, { positions })).res.data?.tiles;
+    const expected = async () => (await Promise.all([explored, hidden, live].map(
+      ({ x, y }) => loadFogWindow(pool, A, x, y, 1, 1),
+    ))).flat();
+    const checkDetails = async (coords: typeof positions) => {
+      const singles = [];
+      for (const point of coords) {
+        const { res } = await send(A, Op.GET_TILE, point);
+        assert.ok(res.data?.tile);
+        singles.push(res.data.tile);
+      }
+      const batch = await send(A, Op.GET_TILES, { positions, detail: true });
+      assert.deepEqual(batch.res.data?.tiles, singles);
+      return batch.res.data;
+    };
+    const withFog = await checkDetails([explored, live]);
+    const seenAt = (withFog?.tiles as TileDetailView[])[0].seenAt;
+    assert.ok(seenAt);
+    assert.equal(withFog?.fogEnabled, true);
+    assert.deepEqual(withFog?.visibility, [
+      { ...explored, status: 'explored', hasTile: true, seenAt, scoutedAt: null, garrisonSource: 'unknown' },
+      { ...hidden, status: 'hidden', hasTile: false, seenAt: null, scoutedAt: null, garrisonSource: 'unknown' },
+      { ...live, status: 'visible', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'live' },
+    ]);
+    const visible = await expected();
+    assert.deepEqual(visible.map(t => [t.x, t.fog, t.kind]), [
+      [746, 'explored', 'wilderness'], [701, 'visible', 'wilderness'],
+    ]);
+    assert.deepEqual(await query(), visible);
+    assert.deepEqual((await send(A, Op.GET_TILES, { positions: [hidden] })).res.data?.tiles, []);
+    await pool.query(`INSERT INTO scout_intel (account_id,x,y,detail,scouted_at)
+      VALUES ($1,900,900,'{"garrison":{"militia":42}}',now())`, [A]);
+    for (const point of [hidden, missing]) {
+      assert.equal((await send(A, Op.GET_TILE, point)).res.error?.code, 'TILE_UNEXPLORED');
+    }
+    const invisible = await send(A, Op.GET_TILES, { positions: [hidden, missing, hidden], detail: true });
+    assert.deepEqual(invisible.res.data?.tiles, []);
+    assert.deepEqual(invisible.res.data?.visibility, [hidden, missing].map(point => ({
+      ...point, status: 'hidden', hasTile: false, seenAt: null, scoutedAt: null, garrisonSource: 'unknown',
+    })));
+    setFogEnabledCache(false);
+    const withoutFog = await checkDetails([explored, hidden, live]);
+    assert.equal(withoutFog?.fogEnabled, false);
+    const tiles = withoutFog?.tiles as TileDetailView[];
+    assert.deepEqual(withoutFog?.visibility, [
+      { ...explored, status: 'visible', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'unknown' },
+      { ...hidden, status: 'visible', hasTile: true, seenAt: null, scoutedAt: tiles[1].scoutedAt, garrisonSource: 'unknown' },
+      { ...live, status: 'visible', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'live' },
+    ]);
+    const all = await expected();
+    assert.deepEqual(all.map(t => t.x), [746, 900, 701]);
+    assert.deepEqual(await query(), all);
+    assert.equal((await loadFogWindow(pool, A, [hidden, live])).length, 2);
+  });
+
+  test('详情区分探索时间、粗略侦察与未保存快照的已探索格', async () => {
+    const npc = { x: 756, y: 700 };
+    const plain = { x: 757, y: 700 };
+    const positions = [npc, plain];
+    const scoutedAt = '2026-12-14T07:00:00.000Z';
+    await tile(755, 700, { kind: 'wilderness', owner: cityA });
+    await tile(npc.x, npc.y, { kind: 'npc_city', level: 3 });
+    await tile(plain.x, plain.y, { kind: 'wilderness' });
+    await send(A, Op.GET_TILES, { positions, detail: true });
+    await tile(755, 700, { kind: 'wilderness' });
+    await pool.query(`INSERT INTO scout_intel (account_id,x,y,detail,scouted_at)
+      VALUES ($1,756,700,'{"garrison":{"militia":0},"detail":"rough","garrisonTotal":{"min":10,"max":14}}',$2)`, [A, scoutedAt]);
+    const { res } = await send(A, Op.GET_TILES, { positions, detail: true });
+    const [npcTile, plainTile] = res.data?.tiles as TileDetailView[];
+    assert.ok(npcTile.seenAt);
+    assert.equal(npcTile.garrison, 12);
+    assert.equal(npcTile.garrisonDetail.militia, 0);
+    assert.equal(plainTile.seenAt, null);
+    assert.deepEqual(res.data?.visibility, [
+      { ...npc, status: 'explored', hasTile: true, seenAt: npcTile.seenAt, scoutedAt, garrisonSource: 'scout' },
+      { ...plain, status: 'explored', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'unknown' },
+    ]);
+    assert.deepEqual(npcTile, (await send(A, Op.GET_TILE, npc)).res.data?.tile);
+  });
+
+  test('迷雾外已探索的野地与玩家城：已侦察返回快照驻军与 scout，未侦察仍为 0 与 unknown', async () => {
+    const scoutedWild = { x: 776, y: 700 };
+    const scoutedCity = { x: 777, y: 700 };
+    const unscoutedWild = { x: 778, y: 700 };
+    const unscoutedCity = { x: 775, y: 701 };
+    const positions = [scoutedWild, scoutedCity, unscoutedWild, unscoutedCity];
+    const scoutedAt = '2026-12-14T08:30:00.000Z';
+    await tile(775, 700, { kind: 'wilderness', owner: cityA });
+    await tile(scoutedWild.x, scoutedWild.y, { kind: 'wilderness', level: 3 });
+    await tile(scoutedCity.x, scoutedCity.y, { kind: 'city', level: 0, owner: cityC });
+    await tile(unscoutedWild.x, unscoutedWild.y, { kind: 'wilderness', level: 2 });
+    await tile(unscoutedCity.x, unscoutedCity.y, { kind: 'city', level: 0, owner: cityD });
+    await send(A, Op.GET_TILES, { positions, detail: true });
+    await tile(775, 700, { kind: 'wilderness' });
+    await pool.query(
+      `INSERT INTO scout_intel (account_id, x, y, detail, scouted_at)
+       VALUES ($1, $2, $3, '{"garrison":{"militia":18,"archer":7},"detail":"exact"}'::jsonb, $6),
+              ($1, $4, $5, '{"garrison":{"pikeman":15,"cavalry":10},"detail":"exact"}'::jsonb, $6)`,
+      [A, scoutedWild.x, scoutedWild.y, scoutedCity.x, scoutedCity.y, scoutedAt],
+    );
+    const { res } = await send(A, Op.GET_TILES, { positions, detail: true });
+    const tiles = res.data?.tiles as TileDetailView[];
+    assert.deepEqual(tiles.map((t) => [t.fog, t.kind, t.garrison]), [
+      ['explored', 'wilderness', 25],
+      ['explored', 'city', 25],
+      ['explored', 'wilderness', 0],
+      ['explored', 'city', 0],
+    ]);
+    assert.equal(tiles[0].garrisonDetail.militia, 18);
+    assert.equal(tiles[1].garrisonDetail.cavalry, 10);
+    assert.deepEqual(res.data?.visibility, [
+      { ...scoutedWild, status: 'explored', hasTile: true, seenAt: tiles[0].seenAt, scoutedAt, garrisonSource: 'scout' },
+      { ...scoutedCity, status: 'explored', hasTile: true, seenAt: tiles[1].seenAt, scoutedAt, garrisonSource: 'scout' },
+      { ...unscoutedWild, status: 'explored', hasTile: true, seenAt: tiles[2].seenAt, scoutedAt: null, garrisonSource: 'unknown' },
+      { ...unscoutedCity, status: 'explored', hasTile: true, seenAt: tiles[3].seenAt, scoutedAt: null, garrisonSource: 'unknown' },
+    ]);
+    const summary = await send(A, Op.GET_TILES, { positions, detail: false });
+    assert.deepEqual((summary.res.data?.tiles as TileDetailView[]).map((t) => t.garrison), [25, 25, 0, 0]);
+  });
+
   // ---- 6. 小地图：已探索的城以快照为准 ----
 
   test('小地图：上次看到的玩家城迁走后，点位仍按快照显示', async () => {
@@ -249,6 +411,8 @@ describe('战争迷雾复核修复（需 TEST_DATABASE_URL）', { skip: dbUrl ? 
     const win = await loadFogWindow(pool, A, 955, 955, 10, 10);
     const camp = win.find((tileView) => tileView.x === 960 && tileView.y === 960);
     assert.ok(camp, '黄巾营地在窗口里');
+    const batch = await send(A, Op.GET_TILES, { positions: [{ x: 960, y: 960 }] });
+    assert.deepEqual(batch.res.data?.tiles, [camp]);
     assert.equal(camp?.fog, 'explored');
     assert.equal(camp?.seenAt, null);
     assert.ok(camp?.camp, '营地信息给出');
@@ -257,6 +421,11 @@ describe('战争迷雾复核修复（需 TEST_DATABASE_URL）', { skip: dbUrl ? 
     const detail = await loadFogTileDetail(pool, A, 960, 960);
     assert.equal(detail.kind, 'ok');
     if (detail.kind === 'ok') {
+      const full = await send(A, Op.GET_TILES, { positions: [{ x: 960, y: 960 }], detail: true });
+      assert.deepEqual(full.res.data?.tiles, [detail.detail]);
+      assert.deepEqual(full.res.data?.visibility, [
+        { x: 960, y: 960, status: 'hidden', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'unknown' },
+      ]);
       assert.ok(detail.detail.camp);
       assert.equal(detail.detail.wilderness, null);
     }

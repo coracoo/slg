@@ -32,6 +32,8 @@ export const NAV_COPY = {
   } as Record<PageKey, NavPageCopy>,
   cityLoading: '加载中…',
   cityMain: '主城',
+  citySearch: '搜索城名或坐标',
+  cityNoMatch: '没有匹配的城池',
   cityBranch: '分城',
   cityFamous: '名城',
   citySwitching: '切换中…',
@@ -70,6 +72,7 @@ export const TOP_COPY = {
   alertPlayer: (target: string) => `玩家来袭 · ${target}`,
   alertNpcCity: '主城',
   alertTruce: (left: string) => `免战 ${left}`,
+  alertItemTruce: (left: string) => `免战牌 ${left}`,
   loading: '加载中…',
 };
 
@@ -136,7 +139,7 @@ export const HALL_COPY = {
   loading: '加载中…',
   loadFailed: '名人堂加载失败，稍后再试',
   more: '更多',
-  kinds: { power: '力量', territory: '领土', plunder: '掠夺', model: '模型', arena: '竞技场', starTower: '将星塔', alliance: '联盟', nobility: '爵位', exploration: '探索', luoyang: '洛阳' } as Record<string, string>,
+  kinds: { power: '力量', territory: '领土', plunder: '掠夺', pvp: '战功', model: '模型', arena: '竞技场', starTower: '将星塔', alliance: '联盟', nobility: '爵位', exploration: '探索', luoyang: '洛阳' } as Record<string, string>,
   rankColumn: '名次',
   playerColumn: '玩家',
   modelColumn: '模型',

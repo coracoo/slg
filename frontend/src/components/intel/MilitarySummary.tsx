@@ -12,6 +12,7 @@ import { useGame } from '../../state/GameContext';
 import { useNav } from '../../state/NavContext';
 import { useNow } from '../../state/useNow';
 import { factionAlertText } from '../map/factionAlert';
+import { formatWarningCityLabel } from '../warningTarget';
 import { PagedList } from '../ui/PagedList';
 
 interface SummaryRow {
@@ -34,7 +35,7 @@ const TONE: Record<SummaryRow['tone'], string> = {
 
 export function MilitarySummary({ role }: { role: string }) {
   const copy = useCopy();
-  const { EXTRA_MAP, EXTRA_PANEL, SUMMARY_COPY } = copy;
+  const { EXTRA_MAP, EXTRA_PANEL, EXTRA_STATE, SUMMARY_COPY } = copy;
   const { session, incoming, openWarning, openYellowTurban, marchOrigin } = useGame();
   const { go } = useNav();
   const city = session.city;
@@ -45,13 +46,16 @@ export function MilitarySummary({ role }: { role: string }) {
 
   const first = incoming[0];
   if (first) {
+    const target = first.target === 'city'
+      ? formatWarningCityLabel(first, session.cityList.cities, EXTRA_STATE.event.playerTargetCity)
+      : SUMMARY_COPY.npcWild(first.x, first.y);
     rows.push({
       key: `npc-${first.attackId}`,
       tone: 'bad',
       role: '军情摘要-NPC来袭',
       title:
-        factionAlertText(first, EXTRA_MAP.faction.siege, first.target === 'city' ? SUMMARY_COPY.npcCity : SUMMARY_COPY.npcWild(first.x, first.y))
-        ?? SUMMARY_COPY.npc(first.target === 'city' ? SUMMARY_COPY.npcCity : SUMMARY_COPY.npcWild(first.x, first.y), first.level),
+        factionAlertText(first, EXTRA_MAP.faction.siege, target)
+        ?? SUMMARY_COPY.npc(target, first.level),
       sub: `${SUMMARY_COPY.npcSub(first.armyMin, first.armyMax, first.beaconLevel)}${incoming.length > 1 ? ` · ${EXTRA_PANEL.militarySummary.wavesTotal(incoming.length)}` : ''}`,
       right: <b className="font-mono tabular-nums text-st-error">{formatDurationText(Math.max(0, Math.ceil((Date.parse(first.arriveAt) - now) / 1000)))}</b>,
       onClick: openWarning,
@@ -76,14 +80,19 @@ export function MilitarySummary({ role }: { role: string }) {
     const net = Math.round(city.production.food - city.armyFoodUsePerHour);
     const starveLeft = city.starveAt ? Math.max(0, Math.ceil((Date.parse(city.starveAt) - now) / 1000)) : null;
     const truceLeft = city.truceUntil ? Math.ceil((Date.parse(city.truceUntil) - now) / 1000) : 0;
-    if (city.mutinyNextAt !== null || (starveLeft !== null && starveLeft * 1000 <= 3_600_000 / Math.max(1, city.timeScale)) || truceLeft > 0) {
+    const itemTruceLeft = city.itemTruceUntil ? Math.ceil((Date.parse(city.itemTruceUntil) - now) / 1000) : 0;
+    if (city.mutinyNextAt !== null || (starveLeft !== null && starveLeft * 1000 <= 3_600_000 / Math.max(1, city.timeScale)) || truceLeft > 0 || itemTruceLeft > 0) {
       const starving = city.mutinyNextAt !== null || (starveLeft !== null && starveLeft * 1000 <= 3_600_000 / Math.max(1, city.timeScale));
       rows.push({
         key: 'starve-truce',
         tone: starving ? 'warn' : 'normal',
         role: '军情摘要-断粮免战',
-        title: [starving ? SUMMARY_COPY.starve : null, truceLeft > 0 ? SUMMARY_COPY.truce : null].filter(Boolean).join(' · '),
-        sub: [starving ? SUMMARY_COPY.starveSub(net, starveLeft !== null ? formatDurationText(starveLeft) : null) : null, truceLeft > 0 ? SUMMARY_COPY.truceSub(formatDurationText(truceLeft)) : null]
+        title: [starving ? SUMMARY_COPY.starve : null, truceLeft > 0 ? SUMMARY_COPY.truce : null, itemTruceLeft > 0 ? SUMMARY_COPY.itemTruce : null].filter(Boolean).join(' · '),
+        sub: [
+          starving ? SUMMARY_COPY.starveSub(net, starveLeft !== null ? formatDurationText(starveLeft) : null) : null,
+          truceLeft > 0 ? SUMMARY_COPY.truceSub(formatDurationText(truceLeft)) : null,
+          itemTruceLeft > 0 ? SUMMARY_COPY.itemTruceSub(formatDurationText(itemTruceLeft)) : null,
+        ]
           .filter(Boolean)
           .join(' · '),
         right: starving ? (

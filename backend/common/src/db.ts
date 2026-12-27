@@ -16,12 +16,17 @@ import { STRATAGEM_SCHEMA_SQL } from './stratagem-schema';
 import { ITEMS_SCHEMA_SQL } from './items-schema';
 import { MOVE_CITY_SCHEMA_SQL } from './move-city-schema';
 import { SEASON_SCHEMA_SQL } from './season-schema';
+import { FIXED_CITIES_SCHEMA_SQL } from './fixed-cities-schema';
+import { CITY_TRANSFER_SCHEMA_SQL } from './city-transfer-schema';
+import { ALLIANCE_RALLY_SCHEMA_SQL } from './alliance-rally-schema';
+import { ALLIANCE_HELP_SCHEMA_SQL } from './alliance-help-schema';
 import { seedFirstSeason } from './season-seed';
 import { attachPoolDiagnostics, logConnError } from './db-diag';
 import { migrateMainOnlyBuildings } from './main-only-db';
 import { migrateGiftColumn } from './gift-schema';
 import { migrateIngotColumns } from './ingot-schema';
 import { migrateAgentSlotColumn } from './advisor-schema';
+import { migrateTradePermitColumn } from './trade-permit-schema';
 import { TOPUP_SCHEMA_SQL } from './topup-schema';
 import { FOG_SCHEMA_SQL } from './fog-schema';
 import { FACILITY_SCHEMA_SQL } from './facility-schema';
@@ -451,7 +456,7 @@ CREATE INDEX IF NOT EXISTS idx_world_tiles_owner ON world_tiles (owner_city_id) 
 -- v58（AISLG-160 小地图）：非野地地块的局部索引，小地图总览只扫城池（约万级），不扫全图百万格
 CREATE INDEX IF NOT EXISTS idx_world_tiles_city_kind ON world_tiles (y, x) WHERE kind <> 'wilderness';
 -- v16：最近一次成功掠夺（攻方胜利）的时间；按目标地块统一记录（野地 / NPC 城），
--- 24 小时冷却判定见 common/src/plunder.ts（inPlunderCooldown）。玩家城的冷却列留待 PvP 阶段
+-- 掠夺冷却判定见 common/src/plunder.ts（inPlunderCooldown）。玩家城的冷却列留待 PvP 阶段
 ALTER TABLE world_tiles ADD COLUMN IF NOT EXISTS plundered_at timestamptz;
 -- v39（AISLG-123 玩家对抗二）：野地换主保护截止——被玩家抢占后 1 小时基准（随缩放）内
 -- 谁都不能再抢这块地（玩家抢占与 NPC 袭击目标池都跳过）；无主化不设保护
@@ -518,6 +523,8 @@ ALTER TABLE marches ADD COLUMN IF NOT EXISTS ambush_at timestamptz;
 CREATE INDEX IF NOT EXISTS idx_marches_due ON marches (arrive_at) WHERE status = 'marching';
 CREATE INDEX IF NOT EXISTS idx_marches_resolved ON marches (resolved_at) WHERE resolved_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_marches_city ON marches (from_city_id, status);
+-- AISLG-352：按账号查在途行军（迷雾实时视野 marchVisionSources 等），避免扫描全服 idx_marches_due
+CREATE INDEX IF NOT EXISTS idx_marches_account_marching ON marches (account_id) WHERE status = 'marching';
 
 -- v12：城池在世界中的坐标（主城注册 / 存量回填时分配；NPC 城池占领后的分城在原地）
 ALTER TABLE cities ADD COLUMN IF NOT EXISTS x integer;
@@ -698,8 +705,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_tech_research_one_active ON tech_research 
 -- v36（AISLG-114/115/116）：武将。account_heroes = 账号级武将（普通将从酒馆招募、名将从 PvE 获得）；
 -- tavern_candidates = 酒馆候选武将（读取时按 refreshed_at 惰性刷新，每 4 小时基准一批）；
 -- v87（AISLG-217）：酒馆只在主城建造，候选账号只有一份——city_id 固定为主城 id（上线迁移与换主城均已收敛）。
--- famous_heroes = 名将归属（v104，AISLG-245：主键 (name, owner_account_id)——29 名在野名将每个账号各能获得一份，
--- 同名多行；名城 / 黄巾 / 势力首领 16 名仍全服唯一，由 hero-schema 的部分唯一索引保证。
+-- famous_heroes = 名将归属（v104，AISLG-245；v158 合入原名城 8 名：主键 (name, owner_account_id)——37 名在野名将每个账号各能获得一份，
+-- 同名多行；黄巾 / 势力首领 8 名仍全服唯一，由 hero-schema 的部分唯一索引保证。
 -- 解雇 / 下野武将级联删除归属行 → 该账号可重新获得）。
 -- cities.guard_hero_id = 城守；marches.hero_id = 随队武将（返程行军沿用，回城后自然释放）
 CREATE TABLE IF NOT EXISTS account_heroes (
@@ -748,10 +755,14 @@ CREATE INDEX IF NOT EXISTS idx_marches_hero ON marches (hero_id) WHERE status = 
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS newbie_until timestamptz;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS self_truce_until timestamptz;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS self_truce_used_at timestamptz;
+-- AISLG-342：道具免战只保护指定且仍属于本账号的城，冷却独立于免费免战。
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS item_truce_city_id uuid;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS item_truce_until timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS item_truce_next_at timestamptz;
 
 -- v40（AISLG-124 玩家对抗三）：分城城防值。durability = 当前值（NULL = 满值：主城永不落值、
 -- 从未被打过的分城；守城战打赢一次降一截，降到 0 当场换主）；durability_settled_at = 上次结算时刻
---（回涨惰性结算：免战截止前不累计，之后每小时回涨 10，见 common/src/protection.ts settleDurability）
+--（回涨惰性结算：免战截止前不累计，之后每小时回涨 5，见 common/src/protection.ts settleDurability）
 ALTER TABLE cities ADD COLUMN IF NOT EXISTS durability integer;
 ALTER TABLE cities ADD COLUMN IF NOT EXISTS durability_settled_at timestamptz;
 
@@ -848,6 +859,19 @@ CREATE TABLE IF NOT EXISTS famous_expiry_bans (
 -- 只加列、都带默认值（NULL / 0 = 今天还没掠夺），不动存量数据。
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS plunder_day integer;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS plunder_day_count integer NOT NULL DEFAULT 0;
+
+-- v135（AISLG-302 战功榜）：账号本赛季累计战功 pvp_merit 与达到当前数值的时刻 pvp_merit_at（同分先达到者在前）；
+-- pvp_merit_daily 记「攻方 × 守方账号 × 北京日」已计战功的次数（每日前 3 次计分，day 同 arenaDayIndex），随换季清空。
+-- 只加列、只建表，有默认值，不动存量数据。
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS pvp_merit bigint NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS pvp_merit_at timestamptz;
+CREATE TABLE IF NOT EXISTS pvp_merit_daily (
+  attacker_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  defender_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  day integer NOT NULL,
+  count integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (attacker_id, defender_id, day)
+);
 `;
 
 /**
@@ -872,6 +896,8 @@ async function migrateDataOnce(client: pg.PoolClient): Promise<void> {
     await migrateIngotColumns(client);
     // v126（AISLG-291）：幕僚令生效记录列 accounts.agent_slot_until（可空，只加列）
     await migrateAgentSlotColumn(client);
+    // v168（AISLG-349）：通商令生效截止列 accounts.trade_permit_until（可空，只加列）
+    await migrateTradePermitColumn(client);
     // v111（AISLG-259）：存量名城回填任期（7 天，按全局时间缩放）——只补 famous_expires_at IS NULL 的行，
     // 上线不会立刻掉城；已经占着多座的账号各自保留到各自到期（只靠名额校验拦新的）
     await client.query(
@@ -885,6 +911,16 @@ async function migrateDataOnce(client: pg.PoolClient): Promise<void> {
       await client.query(`UPDATE marches SET fog_recorded_at = now() WHERE resolved_at IS NOT NULL AND fog_recorded_at IS NULL`);
       await client.query(`INSERT INTO settings (key, value) VALUES ('fog_backfill_v92', '{"done": true}'::jsonb)`);
     }
+    // v148（AISLG-325）：探索榜同探索度改为按先达到时刻排序——给存量 fog_explored 回填 reached_at（仅 NULL 行，幂等）：
+    // 优先取最后一次真正新增区块的 exploration_report 事件时刻，无事件（如开局即 100% 或只有城池视野）回落 updated_at。
+    await client.query(
+      `UPDATE fog_explored fe
+       SET reached_at = COALESCE(
+         (SELECT max(e.created_at) FROM events e WHERE e.account_id = fe.account_id AND e.type = 'exploration_report'),
+         fe.updated_at
+       )
+       WHERE fe.reached_at IS NULL`,
+    );
     // v121（AISLG-273）：老巢整体调弱——本季现存老巢的两个战力锚点按新公式重算并直接覆盖（唯一一次允许下调），
     // 当前营残血按新旧满编比例换算；已灭亡的老巢不动。settings 标记防重复，幂等。
     await migrateFactionLairAnchors(client);
@@ -913,7 +949,7 @@ export async function ensureSchema(pool: pg.Pool): Promise<void> {
     await client.query(`SELECT pg_advisory_lock(${SCHEMA_LOCK_ID})`);
     for (let attempt = 1; ; attempt += 1) {
       try {
-        await client.query(SCHEMA_SQL + ALLIANCE_SCHEMA_SQL + CHAT_SCHEMA_SQL + ARENA_SCHEMA_SQL + HERO_SCHEMA_SQL + STAR_TOWER_SCHEMA_SQL + ANNOUNCEMENT_SCHEMA_SQL + SEASON_SCHEMA_SQL + BATTLEFIELD_SCHEMA_SQL + NOBILITY_SCHEMA_SQL + MARKET_SCHEMA_SQL + STRATAGEM_SCHEMA_SQL + ITEMS_SCHEMA_SQL + MOVE_CITY_SCHEMA_SQL + FOG_SCHEMA_SQL + FACILITY_SCHEMA_SQL + FACTION_SCHEMA_SQL + TOPUP_SCHEMA_SQL + REDEEM_SCHEMA_SQL);
+        await client.query(SCHEMA_SQL + ALLIANCE_SCHEMA_SQL + CHAT_SCHEMA_SQL + ARENA_SCHEMA_SQL + HERO_SCHEMA_SQL + STAR_TOWER_SCHEMA_SQL + ANNOUNCEMENT_SCHEMA_SQL + SEASON_SCHEMA_SQL + BATTLEFIELD_SCHEMA_SQL + NOBILITY_SCHEMA_SQL + MARKET_SCHEMA_SQL + STRATAGEM_SCHEMA_SQL + ITEMS_SCHEMA_SQL + MOVE_CITY_SCHEMA_SQL + FOG_SCHEMA_SQL + FACILITY_SCHEMA_SQL + FACTION_SCHEMA_SQL + TOPUP_SCHEMA_SQL + REDEEM_SCHEMA_SQL + FIXED_CITIES_SCHEMA_SQL + CITY_TRANSFER_SCHEMA_SQL + ALLIANCE_RALLY_SCHEMA_SQL + ALLIANCE_HELP_SCHEMA_SQL);
         // 赛季（AISLG-134）：seasons 为空时播种第 1 季（幂等，咨询锁内执行）
         await seedFirstSeason(client);
         // 数据迁移（幂等，咨询锁内、独立事务）

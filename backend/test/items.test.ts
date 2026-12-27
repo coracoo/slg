@@ -23,16 +23,18 @@ import { createTempDatabase, type TempDatabase } from './season-test-db';
 
 // ---- 纯规则（不需要数据库）----
 
-test('道具配置：三种，价格与堆叠上限按需求单（礼金 / 元宝 30·30 / 50·50，上限 99）', () => {
+test('道具配置：五种，价格与堆叠上限按需求单（礼金 / 元宝 30·30 / 50·50 / 500·500 / 50·50 / 150·150，上限 99）', () => {
   assert.deepEqual(
     ITEM_DEFS.map((def) => [def.id, def.name, def.shopPrice, def.ingotPrice, def.stackMax]),
     [
       ['city_order', '迁城令', 30, 30, 99],
       ['city_order_adv', '高级迁城令', 50, 50, 99],
-      ['advisor_order', '幕僚令', 100, 100, 99],
+      ['advisor_order', '幕僚令', 500, 500, 99],
+      ['truce_card', '免战牌', 50, 50, 99],
+      ['trade_permit', '通商令', 150, 150, 99],
     ],
   );
-  assert.equal(shopItemDefs().length, 3);
+  assert.equal(shopItemDefs().length, 5);
 });
 
 test('未知 itemId 不是道具：isItemId / itemDef 都拒绝', () => {
@@ -44,7 +46,7 @@ test('未知 itemId 不是道具：isItemId / itemDef 都拒绝', () => {
 });
 
 test('emptyItems 每种已定义道具都有键，缺省 0', () => {
-  assert.deepEqual(emptyItems(), { city_order: 0, city_order_adv: 0, advisor_order: 0 });
+  assert.deepEqual(emptyItems(), { city_order: 0, city_order_adv: 0, advisor_order: 0, truce_card: 0, trade_permit: 0 });
 });
 
 const dbUrl = process.env.TEST_DATABASE_URL;
@@ -407,7 +409,7 @@ describe('道具（需 TEST_DATABASE_URL）', { skip: dbUrl ? false : '未设置
     assert.deepEqual(data.catalog.map((c) => [c.id, c.shopPrice, c.ingotPrice]), [
       ['city_order', 30, 30],
       ['city_order_adv', 50, 50],
-      ['advisor_order', 100, 100],
+      ['advisor_order', 500, 500],
     ]);
     assert.equal(data.gift, SEASON_GIFT - 50);
     const state = await callAs(id, Op.GET_STATE, undefined);

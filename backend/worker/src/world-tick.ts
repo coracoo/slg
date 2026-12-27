@@ -1,3 +1,4 @@
+import { runMarchBatch } from './march-batch';
 // Worker 的行军推进与到达分发（v12 起，v13 扩展侦察 / 调兵 / 战斗委托，v16 扩展
 // 掠夺 / 占领 / 增援）。战斗结算与 NPC 袭击在 battle-tick.ts；掠夺与占领在
 // plunder-tick.ts；共用工具在 tick-shared.ts。设计：
@@ -14,8 +15,7 @@
 import pg from 'pg';
 import { EventType, TROOP_KINDS, type InitiatorRole, type TroopKind } from '../../common/src/protocol';
 import { insertEvent } from '../../common/src/events';
-import { NOTIFY_CHANNEL } from '../../common/src/db';
-import { toFullArmyCounts } from '../../common/src/battle';
+import { pvpWallDefensePercent, toFullArmyCounts } from '../../common/src/battle';
 import { loadNativeGarrison } from '../../common/src/native-garrison';
 import { famousEncounter } from '../../common/src/famous-city';
 import { getFactionEnabled } from '../../common/src/faction-config';
@@ -34,7 +34,6 @@ import {
   createReturnMarch,
   markMarchArrived,
   reinforceTile,
-  settleOwnerCity,
   troopsEnterCity,
   loadCityNaming,
   type MarchRow,
@@ -46,23 +45,21 @@ import { buildScoutIntel, resolveBattleArrival } from './battle-tick';
 import { settleAssistArrival } from './assist-tick';
 import { resolveOccupyArrival, resolvePlunderArrival } from './plunder-tick';
 import { resolveCampArrival } from './yt-camp';
-import { lockYt, newYtNotifies, publishYtNotifies, type YtNotifies } from './yt-event';
+import { lockYt, type YtNotifies } from './yt-event';
 import { campGarrison, loadCampAt } from '../../common/src/yellow-turban-db';
-import { movingNotifyPayload, resolveInterceptArrival, type MovingNotify } from './intercept-tick';
-import { settleCaravanArrival } from './market-tick';
+import { resolveInterceptArrival, type MovingNotify } from './intercept-tick';
 import { scaledMs } from '../../common/src/time-scale';
 import { readCargo } from '../../common/src/transport';
 import { loadTechLevels } from '../../common/src/tech-db';
 import { defenseExtraPercent, scoutDetailOf } from '../../common/src/tech';
 import { degradeDefenses, loadCityDefenses } from '../../common/src/city-defense-db';
 import { famousWallExtraPercent } from '../../common/src/famous-effects';
-import { wallDefensePercent } from '../../common/src/battle';
+import { loadFamousName } from '../../common/src/famous-effects-db';
 import { loadBuildingLevels } from '../../common/src/production';
 import { applyScoutDeception, withDeceptionMark } from './scout-deception';
-import { settleReturn } from './return-settle';
+import { isMoveLockOwnTile, isMoveLockPveTarget } from '../../common/src/move-city-db';
 import { claimRelicOnArrival } from './fog-relic-claim';
 
-const MARCH_BATCH_LIMIT = 50;
 
 /** NPC 袭击间隔（毫秒，v21 AISLG-28：30 分钟 → 120 分钟，压低补给成本把低等级
  *  占领净收益拉正；v19 曾 5 分钟 → 30 分钟。目标池 = 已占领野地（80%）+ 官府 ≥2
@@ -78,77 +75,8 @@ export function npcRaidIntervalMs(): number {
   return scaledMs(DEFAULT_NPC_RAID_INTERVAL_MS);
 }
 
-/** 处理一批到期行军；返回结算数量。单条失败抛出，整批回滚，下个周期重试。 */
-export async function processDueMarches(pool: pg.Pool): Promise<number> {
-  const client = await pool.connect();
-  const notifies: TileNotify[] = [];
-  const movingNotifies: MovingNotify[] = [];
-  const yt = newYtNotifies();
-  try {
-    await client.query('BEGIN');
-    const due = await client.query(
-      `SELECT * FROM marches
-       WHERE status = 'marching' AND arrive_at <= now()
-       ORDER BY arrive_at
-       LIMIT $1
-       FOR UPDATE SKIP LOCKED`,
-      [MARCH_BATCH_LIMIT],
-    );
-    let resolved = 0;
-    for (const march of due.rows as MarchRow[]) {
-      const troops = toFullArmyCounts(march.troops ?? {});
-      if (march.purpose === 'caravan') {
-        // v78（AISLG-196）：商队到达直接入账，不战斗、不锁地块
-        await settleCaravanArrival(client, march);
-        notifies.push({ reason: 'march_resolved', accountId: march.account_id, marchId: march.id });
-        resolved += 1;
-        continue;
-      }
-      if (march.purpose === 'return') {
-        await settleReturn(client, march, troops);
-        notifies.push({ reason: 'march_resolved', accountId: march.account_id, marchId: march.id });
-        resolved += 1;
-        continue;
-      }
-      // 锁序与 API 一致（cities → world_tiles）：先锁出征城并结算生产，再锁目标地块。
-      // 若先锁地块再锁城，会与 API 的 MARCH / RECALL（城→地块）构成死锁环。
-      const settled = await settleOwnerCity(client, march.from_city_id, march.arrive_at);
-      if (march.purpose === 'transport') {
-        // v26：运输目标城先于地块加锁并结算生产（锁序 出发城 → 目标城 → 地块）
-        await settleTransportTarget(client, march);
-      }
-      if (march.purpose === 'plunder') {
-        // v38（AISLG-122）：掠夺目标是他人城池时，目标城同样先于地块加锁并结算生产
-        // 到到达时刻（守方资源以开战时刻为准；锁序 出发城 → 目标城 → 地块，与运输一致）
-        await settlePvpTarget(client, march);
-      }
-      if (march.purpose === 'occupy') {
-        // v40（AISLG-124）：占领目标是他人分城时，目标城与守方主城先于地块加锁并结算
-        // （换主要把野地驻军 / 在外部队收回守方主城；锁序 出发城 → 目标城 → 守方主城 → 地块）
-        await settleConquestTargets(client, march);
-      }
-      const tileRes = await client.query(`SELECT * FROM world_tiles WHERE x = $1 AND y = $2 FOR UPDATE`, [march.x, march.y]);
-      const tile = (tileRes.rowCount ? tileRes.rows[0] : null) as TileRow | null;
-      await resolveArrival(client, march, troops, tile, settled, notifies, movingNotifies, yt);
-      resolved += 1;
-    }
-    await client.query('COMMIT');
-    for (const payload of notifies) {
-      await pool.query('SELECT pg_notify($1, $2)', [NOTIFY_CHANNEL, JSON.stringify(payload)]);
-    }
-    // 黄巾之乱（v29 AISLG-76）：清剿进度 / 老巢 / 收场 / 播报 / 散成的流寇
-    await publishYtNotifies(pool, yt);
-    // 移动目标被截获（v28 AISLG-78）：全服广播
-    for (const moving of movingNotifies) {
-      await pool.query('SELECT pg_notify($1, $2)', [NOTIFY_CHANNEL, JSON.stringify(movingNotifyPayload(moving))]);
-    }
-    return resolved;
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+export function processDueMarches(pool: pg.Pool): Promise<number> {
+  return runMarchBatch(pool, resolveArrival);
 }
 
 /**
@@ -170,6 +98,18 @@ async function resolveArrival(
   if (march.fog_denied) {
     await abortMarchToReturn(client, march, troops, settled, notifies);
     return;
+  }
+  // 截击只结算移动目标。路线上的格可能是老巢、遗迹或玩家领地。
+  if (march.purpose === 'intercept') {
+    await resolveInterceptArrival(client, march, troops, settled, notifies, movingNotifies);
+    return;
+  }
+  if (march.move_locked_pve) {
+    const ownWilderness = tile?.kind === 'wilderness' && await isMoveLockOwnTile(client, march.account_id, tile);
+    if (!tile || !(await isMoveLockPveTarget(client, tile, ownWilderness))) {
+      await abortMarchToReturn(client, march, troops, settled, notifies);
+      return;
+    }
   }
   // v99（AISLG-239）/ v101（AISLG-241）：势力老巢格不是普通野地——
   // 本季未灭亡时可以打（一口一营的守城战）与侦察；已灭亡的废墟与旧版本遗留的其它任务一律原路返回。
@@ -199,9 +139,11 @@ async function resolveArrival(
     return;
   }
   // v93（AISLG-227）：遗迹格即领取（掠夺 / 占领 / 增援 / 侦察），先于原有结算，不看战斗结果
-  await claimRelicOnArrival(client, march);
+  if (!march.move_locked_pve) {
+    await claimRelicOnArrival(client, march);
+  }
   // v29（AISLG-76）：掠夺任务的目标格上有进行中的黄巾营地 / 老巢 → 走营地结算
-  if (march.purpose === 'plunder' && tile?.kind === 'wilderness' && !tile.owner_city_id) {
+  if (!march.move_locked_pve && march.purpose === 'plunder' && tile?.kind === 'wilderness' && !tile.owner_city_id) {
     if (await loadCampAt(client, march.x, march.y)) {
       // 先取黄巾全局锁再锁营地行（与 yt-tick 串行；顺序：出发城 → 地块 → 黄巾锁 → 营地 → 事件）
       await lockYt(client);
@@ -211,10 +153,6 @@ async function resolveArrival(
         return;
       }
     }
-  }
-  if (march.purpose === 'intercept') {
-    await resolveInterceptArrival(client, march, troops, settled, notifies, movingNotifies);
-    return;
   }
   if (march.purpose === 'scout') {
     await settleScoutArrival(client, march, troops, tile, settled, notifies);
@@ -301,6 +239,17 @@ async function settleScoutArrival(
     await abortMarchToReturn(client, march, troops, settled, notifies);
     return;
   }
+  if (tile.kind === 'city' && tile.owner_city_id) {
+    const protectedCity = await client.query(
+      `SELECT 1 FROM cities c JOIN accounts a ON a.id = c.account_id
+       WHERE c.id = $1 AND c.account_id <> $2 AND a.item_truce_city_id = c.id AND a.item_truce_until > now()`,
+      [tile.owner_city_id, march.account_id],
+    );
+    if (protectedCity.rowCount) {
+      await abortMarchToReturn(client, march, troops, settled, notifies);
+      return;
+    }
+  }
   // v67（AISLG-182）：出发后目标才成为盟友（同一联盟）：不侦察，原路返回
   if (tile.owner_city_id) {
     const ownerRow = await client.query(`SELECT account_id FROM cities WHERE id = $1`, [tile.owner_city_id]);
@@ -312,7 +261,7 @@ async function settleScoutArrival(
   // 驻军快照：占领野地 / 分城（kind='city'）取地块驻军；未占领野地取原住守军编成；
   // NPC 城池取驻防快照（随情报固化为当时数值）
   let garrison: Partial<Record<TroopKind, number>> = {};
-  /** v38（AISLG-122）：玩家城侦察的城墙减伤（城墙 + 守方城防科技）；其余目标为 undefined */
+  /** 玩家城侦察的城墙减伤（与 PvP 掠夺和征服同口径）；其余目标为 undefined */
   let pvpWallPercent: number | undefined;
   /** v73（AISLG-193）：玩家城侦察的器械库存（尚未按侦察科技降级） */
   let defenseStock: Awaited<ReturnType<typeof loadCityDefenses>> | null = null;
@@ -323,7 +272,7 @@ async function settleScoutArrival(
       garrison = factionLairScoutGarrison(await loadFactionLairRow(client, tile.faction_lair));
     } else {
       // v29（AISLG-76）：黄巾营地 / 老巢所在格——侦察到的是营地当前守军（含战后存量与老巢当前阶段）
-      const camp = await loadCampAt(client, tile.x, tile.y);
+      const camp = march.move_locked_pve ? null : await loadCampAt(client, tile.x, tile.y);
       garrison = camp ? campGarrison(camp, new Date()) : await loadNativeGarrison(client, tile);
     }
   } else if (tile.kind === 'npc_city') {
@@ -332,7 +281,7 @@ async function settleScoutArrival(
     garrison = npc?.famous ? famousEncounter(npc, new Date()).garrison : npc?.garrison ?? {};
   } else if (tile.kind === 'city' && tile.owner_city_id) {
     // v38（AISLG-122）：玩家城驻军 = 该城的 city_army（v24 起分城驻军不落地块驻军），
-    // 城墙减伤 = 城墙等级 + 守方城防科技（与守城战同口径）
+    // 城墙减伤包含守方城防科技与名城加成。
     const armyRes = await client.query(
       `SELECT troop, count FROM city_army WHERE city_id = $1 AND count > 0`,
       [tile.owner_city_id],
@@ -351,12 +300,13 @@ async function settleScoutArrival(
       }
     }
     const levels = await loadBuildingLevels(client, tile.owner_city_id);
-    const ownerRes = await client.query(`SELECT account_id, famous_name FROM cities WHERE id = $1`, [tile.owner_city_id]);
-    const ownerCity = ownerRes.rows[0] as { account_id: string; famous_name: string | null } | undefined;
-    // v62（AISLG-166）：守方名城（洛阳）城墙额外减伤与侦察口径一致
-    pvpWallPercent = wallDefensePercent(
+    const ownerRes = await client.query(`SELECT account_id FROM cities WHERE id = $1`, [tile.owner_city_id]);
+    const ownerCity = ownerRes.rows[0] as { account_id: string } | undefined;
+    const effectName = await loadFamousName(client, tile.owner_city_id);
+    // v62（AISLG-166；AISLG-338 迁移至对应固定城）：守方洛阳城墙额外减伤与侦察口径一致
+    pvpWallPercent = pvpWallDefensePercent(
       levels.wall ?? 0,
-      (ownerCity ? defenseExtraPercent(await loadTechLevels(client, ownerCity.account_id)) : 0) + famousWallExtraPercent(ownerCity?.famous_name),
+      (ownerCity ? defenseExtraPercent(await loadTechLevels(client, ownerCity.account_id)) : 0) + famousWallExtraPercent(effectName),
     );
     defenseStock = await loadCityDefenses(client, tile.owner_city_id);
   } else {
@@ -471,50 +421,4 @@ async function settleTransportArrival(
     detail: { x: march.x, y: march.y, purpose: 'transport', outcome: 'transport_received', cargo, fromCityId: march.from_city_id, fromCityName: from?.cityName ?? null },
   });
   notifies.push({ reason: 'march_resolved', accountId: march.account_id, marchId: march.id });
-}
-
-/** 运输到达前：无锁读目标地块定位目标城（须为本账号另一座城），锁定并结算其生产到到达时刻 */
-async function settleTransportTarget(client: pg.PoolClient, march: MarchRow): Promise<void> {
-  const res = await client.query(
-    `SELECT c.id FROM world_tiles t JOIN cities c ON c.id = t.owner_city_id
-     WHERE t.x = $1 AND t.y = $2 AND t.kind = 'city' AND c.account_id = $3 AND c.id <> $4`,
-    [march.x, march.y, march.account_id, march.from_city_id],
-  );
-  if (res.rowCount) {
-    await settleOwnerCity(client, (res.rows[0] as { id: string }).id, march.arrive_at);
-  }
-}
-
-/** 掠夺到达前（v38，AISLG-122）：无锁读目标地块，是他人城池时锁定并结算其生产到到达时刻。
- *  预判与地块加锁之间存在极小竞态（地块恰好转为玩家城）：到达结算按目标失效返程兜底 */
-async function settlePvpTarget(client: pg.PoolClient, march: MarchRow): Promise<void> {
-  const res = await client.query(
-    `SELECT c.id FROM world_tiles t JOIN cities c ON c.id = t.owner_city_id
-     WHERE t.x = $1 AND t.y = $2 AND t.kind = 'city' AND c.account_id <> $3`,
-    [march.x, march.y, march.account_id],
-  );
-  if (res.rowCount) {
-    await settleOwnerCity(client, (res.rows[0] as { id: string }).id, march.arrive_at);
-  }
-}
-
-/** 占领到达前（v40，AISLG-124）：目标是他人的**分城**时，锁定并结算目标城与守方主城
- *  （换主事务要把野地驻军 / 在外部队收回守方主城，主城必须先于地块加锁；
- *  目标是主城或非城池时不动作——发起时已拒绝，在途变化由到达结算兜底） */
-async function settleConquestTargets(client: pg.PoolClient, march: MarchRow): Promise<void> {
-  const res = await client.query(
-    `SELECT c.id, c.account_id,
-            (SELECT c2.id FROM cities c2 WHERE c2.account_id = c.account_id ORDER BY c2.created_at LIMIT 1) AS main_id
-     FROM world_tiles t JOIN cities c ON c.id = t.owner_city_id
-     WHERE t.x = $1 AND t.y = $2 AND t.kind = 'city' AND c.account_id <> $3`,
-    [march.x, march.y, march.account_id],
-  );
-  if (!res.rowCount) {
-    return;
-  }
-  const row = res.rows[0] as { id: string; account_id: string; main_id: string };
-  await settleOwnerCity(client, row.id, march.arrive_at);
-  if (row.main_id !== row.id) {
-    await settleOwnerCity(client, row.main_id, march.arrive_at);
-  }
 }

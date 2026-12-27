@@ -8,6 +8,11 @@ import { MOVE_CITY_MIN_GAP, moveCityDenials, moveTooClose, type MoveCityDenialCo
 import { loadItemCount } from './items-db';
 import type { ItemId } from './items';
 import type { MoveCityView } from './protocol-move-city';
+import type { TileRow } from './world-db';
+import { isFactionLairTarget } from './faction-db';
+import { loadCampAt } from './yellow-turban-db';
+import { getFogEnabled } from './fog-config';
+import { hasUnclaimedRelicAt } from './fog-relic-db';
 
 type Queryable = pg.Pool | pg.PoolClient;
 
@@ -28,8 +33,10 @@ export async function loadMoveCityFacts(q: Queryable, accountId: string, cityId:
   const res = await q.query(
     `SELECT c.famous_name, c.x, c.y, c.origin_level, c.move_lock_until, now() AS db_now,
             (SELECT id FROM cities WHERE account_id = $1 ORDER BY created_at LIMIT 1) = c.id AS is_main,
+            EXISTS (SELECT 1 FROM fixed_cities f WHERE f.x = c.x AND f.y = c.y) AS fixed,
             ((SELECT count(*) FROM marches WHERE from_city_id = c.id AND status = 'marching')
-             + (SELECT count(*) FROM city_assist WHERE from_city_id = c.id))::int AS army_outside,
+             + (SELECT count(*) FROM city_assist WHERE from_city_id = c.id)
+             + (SELECT count(*) FROM alliance_rally_members rm JOIN alliance_rallies rr ON rr.id = rm.rally_id WHERE rm.from_city_id = c.id AND rr.status IN ('gathering', 'marching')))::int AS army_outside,
             (SELECT count(*) FROM city_assist WHERE city_id = c.id AND account_id <> $1)::int AS ally_force
      FROM cities c WHERE c.id = $2 AND c.account_id = $1`,
     [accountId, cityId],
@@ -38,11 +45,12 @@ export async function loadMoveCityFacts(q: Queryable, accountId: string, cityId:
     return null;
   }
   const row = res.rows[0] as {
-    famous_name: string | null; x: number | null; y: number | null; origin_level: number | null;
+    famous_name: string | null; x: number | null; y: number | null; origin_level: number | null; fixed: boolean;
     move_lock_until: Date | null; db_now: Date; is_main: boolean; army_outside: number; ally_force: number;
   };
   const dbNow = row.db_now;
   return {
+    fixed: row.fixed,
     famous: row.famous_name !== null,
     armyOutside: row.army_outside,
     allyForce: row.ally_force,
@@ -56,19 +64,85 @@ export async function loadMoveCityFacts(q: Queryable, accountId: string, cityId:
   };
 }
 
-/** GET_STATE 的 moveCity 视图：逐城的不可迁原因、出限截止时刻，以及两种令的持有数（口径见协议文档） */
+interface MoveCityBatchRow {
+  id: string;
+  famous_name: string | null;
+  move_lock_until: Date | null;
+  db_now: Date;
+  fixed: boolean;
+  army_outside: number;
+  ally_force: number;
+  in_battle: boolean;
+}
+
+/**
+ * GET_STATE 的 moveCity 视图：逐城的不可迁原因、出限截止时刻，以及两种令的持有数（口径见协议文档）。
+ * AISLG-326：一次查询取齐账号全部城池的事实（含敌情），再用 moveCityDenials 复用规则，
+ * 往返数恒为 1；写操作仍走 loadMoveCityFacts + cityInBattle 的事务内复核。
+ */
 export async function loadMoveCityView(q: Queryable, accountId: string, items: Record<ItemId, number>): Promise<MoveCityView> {
-  const ids = await q.query(`SELECT id FROM cities WHERE account_id = $1 ORDER BY created_at`, [accountId]);
+  const res = await q.query(
+    `WITH acct AS (
+       SELECT id, famous_name, x, y, move_lock_until, created_at
+       FROM cities WHERE account_id = $1
+     ),
+     marching_out AS (
+       SELECT m.from_city_id AS city_id, count(*)::int AS n
+       FROM marches m JOIN acct c ON c.id = m.from_city_id
+       WHERE m.status = 'marching'
+       GROUP BY m.from_city_id
+     ),
+     assists_out AS (
+       SELECT a.from_city_id AS city_id, count(*)::int AS n
+       FROM city_assist a JOIN acct c ON c.id = a.from_city_id
+       GROUP BY a.from_city_id
+     ),
+     allies AS (
+       SELECT a.city_id, count(*)::int AS n
+       FROM city_assist a JOIN acct c ON c.id = a.city_id
+       WHERE a.account_id <> $1
+       GROUP BY a.city_id
+     ),
+     battle_marches AS (
+       SELECT DISTINCT wt.owner_city_id AS city_id
+       FROM marches m
+       JOIN world_tiles wt ON wt.x = m.x AND wt.y = m.y
+       JOIN acct c ON c.id = wt.owner_city_id
+       WHERE m.status = 'marching'
+     ),
+     battle_npc AS (
+       SELECT DISTINCT na.target_city_id AS city_id
+       FROM npc_attacks na JOIN acct c ON c.id = na.target_city_id
+       WHERE na.resolved_at IS NULL
+     )
+     SELECT c.id, c.famous_name, c.move_lock_until, now() AS db_now,
+            EXISTS (SELECT 1 FROM fixed_cities f WHERE f.x = c.x AND f.y = c.y) AS fixed,
+            (COALESCE(mo.n, 0) + COALESCE(ao.n, 0)
+             + (SELECT count(*) FROM alliance_rally_members rm JOIN alliance_rallies rr ON rr.id = rm.rally_id WHERE rm.from_city_id = c.id AND rr.status IN ('gathering', 'marching')))::int AS army_outside,
+            COALESCE(al.n, 0)::int AS ally_force,
+            (bm.city_id IS NOT NULL OR bn.city_id IS NOT NULL) AS in_battle
+     FROM acct c
+     LEFT JOIN marching_out mo ON mo.city_id = c.id
+     LEFT JOIN assists_out ao ON ao.city_id = c.id
+     LEFT JOIN allies al ON al.city_id = c.id
+     LEFT JOIN battle_marches bm ON bm.city_id = c.id
+     LEFT JOIN battle_npc bn ON bn.city_id = c.id
+     ORDER BY c.created_at`,
+    [accountId],
+  );
   const cities: MoveCityView['cities'] = [];
-  for (const row of ids.rows as Array<{ id: string }>) {
-    const facts = await loadMoveCityFacts(q, accountId, row.id);
-    if (!facts) {
-      continue;
-    }
+  for (const row of res.rows as MoveCityBatchRow[]) {
+    const facts = {
+      fixed: row.fixed,
+      famous: row.famous_name !== null,
+      armyOutside: row.army_outside,
+      allyForce: row.ally_force,
+      inBattle: row.in_battle,
+    };
     const reasons: MoveCityDenialCode[] = moveCityDenials(facts).map((d) => d.code);
     const view: MoveCityView['cities'][number] = { cityId: row.id, reasons };
-    if (facts.moveLockUntil) {
-      view.moveLockUntil = facts.moveLockUntil.toISOString();
+    if (row.move_lock_until && row.move_lock_until.getTime() > row.db_now.getTime()) {
+      view.moveLockUntil = row.move_lock_until.toISOString();
     }
     cities.push(view);
   }
@@ -116,57 +190,52 @@ export async function countMoveItem(q: Queryable, accountId: string, itemId: Ite
   return loadItemCount(q, accountId, itemId);
 }
 
-/**
- * 迁后出征限制的拦截判定（MARCH 与 SCOUT 入口共用）：城仍在出征限制内、且本次出征属于「攻击类」时，
- * 返回剩余秒数（retryAfterSeconds）；否则返回 null。
- * 攻击类 = 目标是他人城池 / 他人野地 / 无主野地 / NPC 城 / 黄巾营地 / 截击目标；
- * 允许的是运输、调兵（自己的城）、增援（自己名下的野地）与召回（召回不走这里）。
- * tile 为 null（越界等）时不拦，由各自的 TARGET 判定给出原有错误。
- */
-/** 城池是否仍在迁后出征限制内（攻击类判定之前的纯时间判断）：返回剩余秒数，否则 null（供驻军入场等整城出兵入口用） */
-export async function moveLockRemaining(q: Queryable, cityId: string, dbNow: Date): Promise<number | null> {
+/** 未持有出发城行时（战场入场）单独读取迁城锁。 */
+export async function loadMoveAttackLock(
+  q: Queryable,
+  cityId: string,
+  dbNow: Date,
+): Promise<{ retryAfterSeconds: number; moveLockUntil: string } | null> {
   const res = await q.query(`SELECT move_lock_until FROM cities WHERE id = $1`, [cityId]);
   const until = (res.rows[0] as { move_lock_until: Date | null } | undefined)?.move_lock_until ?? null;
+  return moveAttackLockAt(until, dbNow);
+}
+
+/** 与出征、侦察复用同一到期判定。 */
+export function moveAttackLockAt(until: Date | null, dbNow: Date) {
   if (!until || until.getTime() <= dbNow.getTime()) {
     return null;
   }
-  return Math.max(1, Math.ceil((until.getTime() - dbNow.getTime()) / 1000));
+  return {
+    retryAfterSeconds: Math.max(1, Math.ceil((until.getTime() - dbNow.getTime()) / 1000)),
+    moveLockUntil: until.toISOString(),
+  };
 }
 
-export async function moveAttackLockRetry(
-  q: Queryable,
-  accountId: string,
-  cityId: string,
-  tile: { owner_city_id: string | null } | null,
-  task: string,
-  targetId: string | null,
-  dbNow: Date,
-): Promise<number | null> {
-  const left = await moveLockRemaining(q, cityId, dbNow);
-  if (left === null || !(await isAttackTarget(q, accountId, tile, task, targetId))) {
-    return null;
-  }
-  return left;
-}
-
-async function isAttackTarget(
-  q: Queryable,
-  accountId: string,
-  tile: { owner_city_id: string | null } | null,
-  task: string,
-  targetId: string | null,
-): Promise<boolean> {
-  if (targetId) {
-    // 截击移动目标：一律视为出征打别人
-    return true;
-  }
-  if (!tile || task === 'transport') {
+export async function isMoveLockOwnTile(q: Queryable, accountId: string, tile: TileRow): Promise<boolean> {
+  if (!tile.owner_city_id) {
     return false;
   }
-  if (!tile.owner_city_id) {
-    return true;
-  }
-  // 名下（本账号的城 / 野地）：调兵或增援，不是攻击
   const own = await q.query(`SELECT 1 FROM cities WHERE id = $1 AND account_id = $2`, [tile.owner_city_id, accountId]);
-  return !own.rowCount;
+  return own.rowCount === 1;
+}
+
+/** 调用方已锁目标格。老巢仍须单独校验任务及灭亡状态。 */
+export async function isMoveLockPveTarget(
+  q: Queryable,
+  tile: TileRow,
+  ownWilderness = false,
+): Promise<boolean> {
+  const lair = isFactionLairTarget(tile);
+  if (tile.wild_hero || (tile.owner_city_id && (!ownWilderness || lair)) ||
+      (lair && tile.kind !== 'wilderness')) {
+    return false;
+  }
+  if (tile.kind === 'npc_city') {
+    return !!tile.npc && !tile.npc.famous && !tile.npc.faction;
+  }
+  if (tile.kind !== 'wilderness' || tile.npc || await loadCampAt(q, tile.x, tile.y)) {
+    return false;
+  }
+  return !getFogEnabled() || !(await hasUnclaimedRelicAt(q, tile.x, tile.y));
 }

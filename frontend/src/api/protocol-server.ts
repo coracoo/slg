@@ -7,7 +7,7 @@ import type { AllianceLeaderboardEntryView } from './protocol-alliance';
 import type { TroopKind } from './protocol';
 
 /** 排行榜类别（v23 AISLG-61；v50 AISLG-133 新增 model 模型榜；v70 AISLG-185 新增 alliance 联盟榜） */
-export const LEADERBOARD_KINDS = ['power', 'territory', 'plunder', 'model', 'alliance', 'nobility', 'exploration'] as const;
+export const LEADERBOARD_KINDS = ['power', 'territory', 'plunder', 'pvp', 'model', 'alliance', 'nobility', 'exploration'] as const;
 
 export type LeaderboardKind = (typeof LEADERBOARD_KINDS)[number];
 
@@ -57,6 +57,8 @@ export interface GetLeaderboardResponseData {
   modelEntries?: ModelLeaderboardEntryView[];
   /** 联盟榜条目（仅 kind=alliance，v70） */
   allianceEntries?: AllianceLeaderboardEntryView[];
+  /** 仅联盟榜，未入盟为 null，未上榜仍返回当前联盟（v157） */
+  myAlliance?: { id: string; name: string; memberCount: number } | null;
 }
 
 /** 排行榜弹窗的数据视图（当前榜 + 快照） */
@@ -177,6 +179,10 @@ export interface PlayerAttackWarningPushData {
   x: number;
   y: number;
   target: 'city' | 'wilderness';
+  /** 受袭城 id（v166 AISLG-347；野地目标为所属城 id） */
+  targetCityId?: string;
+  /** 受袭城名（v166 AISLG-347；野地目标为所属城名） */
+  targetCityName?: string;
   /** 目标地形（仅 wilderness；city 为 null） */
   terrain: string | null;
   /** 目标等级（仅 wilderness；city 为 0） */
@@ -191,6 +197,8 @@ export interface PlayerAttackWarningPushData {
   armyKinds?: Partial<Record<TroopKind, { min: number; max: number }>>;
   army?: Partial<Record<TroopKind, number>>;
   arriveAt: string;
+  /** 联盟集结来袭标记（v167，AISLG-348） */
+  rally?: { allianceId: string; allianceName: string; memberCount: number } | null;
 }
 
 /** 势力旗号（v100，AISLG-240）：袭击 / 围攻预警里说明是哪一家 */
@@ -205,12 +213,18 @@ export interface NpcAttackWarningPushData {
   x: number;
   y: number;
   target: 'wilderness' | 'city';
+  /** 受袭城 id（v166 AISLG-347；野地目标为所属城 id） */
+  targetCityId?: string;
+  /** 受袭城名（v166 AISLG-347；野地目标为所属城名） */
+  targetCityName?: string;
   terrain: string | null;
   level: number;
   /** 进攻方（v38 AISLG-122 玩家来袭预警，op 2017 归一化进本形态时携带；NPC 预警无） */
   attacker?: { username: string; cityId: string; cityName: string };
   /** v77（AISLG-195）：进攻方联盟与你敌对时给出 */
   hostileAlliance?: { id: string; name: string } | null;
+  /** v167（AISLG-348）：联盟集结来袭标记 */
+  rally?: { allianceId: string; allianceName: string; memberCount: number } | null;
   armyMin: number;
   armyMax: number;
   /** 敌情详细度（v31 AISLG-81，由被袭击城烽火台等级决定）：缺省视为 range */

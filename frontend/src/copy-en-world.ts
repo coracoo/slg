@@ -53,6 +53,7 @@ export const WORLD_MAP_EN = {
   protectionNewbie: (left: string) => `Beginner's Protection · ${left} left (cannot be scouted / attacked)`,
   protectionTruce: (left: string) => `Truce · ${left} left (cannot be attacked)`,
   protectionShield: (left: string) => `Truce Shield · ${left} left (cannot be attacked)`,
+  protectionItemTruce: (left: string) => `City Truce Card · ${left} left (blocks player attacks only)`,
   protectionOwnerChanged: (left: string) =>
     `Owner-change protection · ${left} left (just changed hands, cannot be taken again yet)`,
   nativePowerRow: (power: number) => `Native defender Power ${power}`,
@@ -84,14 +85,19 @@ export const WORLD_MAP_EN = {
     'unclaimed). The owner receives an incoming-attack warning; with no garrison you take it outright.',
   confirmOccupyEnemyWild: 'March to Take Over',
   attackHintEnemyBranch:
-    "Take over another player's Branch City: each siege victory lowers city durability by 35 (more with " +
-    'Battering Rams); at zero the city changes hands on the spot (same slot rules as occupying an NPC city). ' +
-    'Occupying plunders no resources. After a victory the city enters a 4-hour truce and its durability stops ' +
-    'regenerating — taking a full city takes at least 3 attacks 8 hours apart.',
+    "Take over another player's Branch City: each siege victory lowers city durability by 40 (up to 15 more with " +
+    'Battering Rams, 55 max — 2 waves with enough rams vs. 3 waves without); at zero the city changes hands if occupation requirements are met. ' +
+    'If the city does not change hands, surviving troops carry back 50% of normal PvP plunderable resources, and its completed Government Hall level sets the truce: ' +
+    'Lv 1–3: 15 minutes, Lv 4–6: 30 minutes, Lv 7–9: 60 minutes, Lv 10–12: 90 minutes, Lv 13+: 120 minutes ' +
+    '(base durations, scaled by game speed; special cities may differ). Durability does not regenerate during the truce.',
+  siegeRamNoRam: (durability: number, waves: number) =>
+    `No Battering Rams: −40 durability on win (${durability} left, ~${waves} waves); bring ≥7% rams for −50–55/wave (2 waves) + wall break`,
+  siegeRamWithRam: (percent: number, damage: number, bonus: number, waves: number) =>
+    `Battering Rams (${percent}%): est. −${damage} durability on win (+${bonus} ram bonus, ~${waves} waves)`,
   confirmOccupyEnemyBranch: 'March to Siege',
   durabilityRow: (value: number) => `City durability ${value}/100`,
   durabilityHint:
-    'Each siege victory takes off 35 (up to 15 more with Battering Rams). It regenerates by 10 per hour ' +
+    'Each siege victory takes off 40 (up to 15 more with Battering Rams, 55 max). It regenerates by 5 per hour ' +
     'after the truce ends. At zero, one victory flips the city.',
   attackHintNpc:
     'On victory, surviving troops plunder the stockpile by carry capacity (gold included; stockpiles do not ' +
@@ -201,6 +207,7 @@ export const LEADERBOARD_EN = {
   power: 'Overall Power',
   territory: 'Territories',
   plunder: 'Total Plunder',
+  pvp: 'Merit',
   model: 'Model Leaderboard',
   nobility: 'Nobility',
   exploration: 'Exploration',
@@ -320,6 +327,10 @@ export const BATTLE_REPORT_EN = {
   kindPvpRaid: 'City Siege (Player)',
   kindPvpWilderness: 'Wilderness Contest (Player)',
   kindPvpConquest: 'City Conquest (Player)',
+  meritGained: (value: number) => `Merit +${value}`,
+  meritCapped: 'Merit already counted for this player today; none for this attack',
+  conquestProtectedUntil: (at: string) => `City protected by this battle until ${at}`,
+  conquestLoot: (text: string) => `Partial plunder: ${text} (carried back with surviving troops)`,
   resultWon: 'Victory',
   resultLost: 'Defeat',
   roleAttacker: 'Atk',

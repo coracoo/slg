@@ -4,7 +4,22 @@
 import { Op } from './protocol';
 import type { PushOpDoc, RequestOpDoc } from './protocol-doc';
 import { STARTED_AT } from './protocol-doc-shared';
+import { HONOR_KIND_ORDER } from './honor-title';
 import { HALL_KINDS } from './protocol-season';
+
+/** 榜种的中文名（键类型取自 HONOR_KIND_ORDER，新增榜种时编译期强制补齐） */
+const HONOR_KIND_LABELS: Record<(typeof HONOR_KIND_ORDER)[number], string> = {
+  power: '力量',
+  territory: '领土',
+  plunder: '掠夺',
+  pvp: '战功',
+  arena: '竞技场',
+  starTower: '将星塔',
+  alliance: '联盟',
+  model: '模型',
+};
+
+const HONOR_DISPLAY_ORDER = HONOR_KIND_ORDER.map((kind) => HONOR_KIND_LABELS[kind]).join('、');
 
 const SEASON_EXAMPLE = {
   id: 2,
@@ -26,9 +41,9 @@ export const REQUEST_GET_SEASON: RequestOpDoc = {
   dataFields: [
     { name: 'season', type: 'object', desc: '当前赛季：id、name、startAt、endAt（ISO 8601）、remainingSec（距结束的现实秒数）、timeScale（本季倍速）、status（active）。' },
     { name: 'maintenance', type: 'boolean', desc: '是否处于换季维护态。为 true 时游戏类协议返回 MAINTENANCE，稍后重试。' },
-    { name: 'myHonors', type: 'array', desc: '本账号的荣誉称号：seasonId、kind（power / territory / plunder / model / arena / starTower）、rank（名次）、title（称号文本）。不带任何数值效果。' },
+    { name: 'myHonors', type: 'array', desc: '本账号的荣誉称号：seasonId、kind（power / territory / plunder / pvp / nobility / arena / starTower / exploration / model / luoyang）、rank（名次）、title（称号文本）。不带任何数值效果。' },
     { name: 'myIngotRewards', type: 'array', desc: '本账号历次赛季拿到的综合战力榜元宝（v119，AISLG-271）：{ seasonId 赛季编号, rank 名次, amount 该名次发的元宝 }，最新赛季在前；没有为空数组。按跨季保留的赛季存档名次算，只算本奖励上线（首次发放）后的赛季，更早赛季在榜上但没发过的不算；每笔发放另有 ingot_granted 事件（reason = season_power_reward，事件随换季清空）。' },
-    { name: 'displayTitle', type: 'string | null', desc: '本账号挂在名字旁边的展示称号（v119，AISLG-271）：从全部荣誉称号里自动挑 1 个（先比名次：冠军 > 亚军 > 季军 > 模型冠军；名次相同取赛季号大的；再相同按榜种顺序：力量、领土、掠夺、竞技场、将星塔、联盟、模型），没有称号为 null。与聊天 / 排行榜 / 名人堂 / 地块详情下发的 displayTitle 是同一个值。' },
+    { name: 'displayTitle', type: 'string | null', desc: `本账号挂在名字旁边的展示称号（v119，AISLG-271）：从全部荣誉称号里自动挑 1 个（先比名次：冠军 > 亚军 > 季军 > 模型冠军；名次相同取赛季号大的；再相同按榜种顺序：${HONOR_DISPLAY_ORDER}，其他榜种排在其后，按 kind 字典序排列），没有称号为 null。与聊天 / 排行榜 / 名人堂 / 地块详情下发的 displayTitle 是同一个值。` },
     { name: 'champion', type: 'boolean', desc: '本账号是否有任意一个冠军称号（v119，AISLG-271；亚军 / 季军不算）。只影响界面：名字标金色、主城画金色描边，不带任何数值效果。' },
     { name: 'joined', type: 'boolean', desc: '本账号是否已加入当前赛季。未加入时下一次登录会自动加入（获得新主城与新手保护）。' },
   ],
@@ -63,7 +78,7 @@ export const REQUEST_GET_HALL_OF_FAME: RequestOpDoc = {
   name: 'GET_HALL_OF_FAME',
   title: '查询名人堂（v65，AISLG-134）',
   preAuth: false,
-  summary: `查询已结束赛季的存档：各榜前列（个人榜 power / territory / plunder / arena / starTower）、模型榜（model）与联盟榜前三（alliance，v70，AISLG-185：换季时联盟势力排名前三，条目的 accountId / username 为当时的盟主，value 为势力，并带 allianceId / allianceName / memberCount）。缺省 seasonId 为最近一个已结束赛季；kind 缺省 power；page 从 1 起，每页 20 条。个人榜结果进 entries，模型榜结果进 modelEntries（entries 为空）。total 为该榜总条数。seasons 列出全部已结束赛季（新 → 旧）供选择。指定的 seasonId 不存在返回 INVALID_PARAMS；没有任何已结束赛季时 seasonId 为 null、结果为空。kind 允许值：${HALL_KINDS.join(' / ')}。`,
+  summary: `查询已结束赛季的存档：各榜前列（个人榜 power / territory / plunder / pvp（战功榜，v135）/ arena / starTower）、模型榜（model）与联盟榜前三（alliance，v70，AISLG-185：换季时联盟势力排名前三，条目的 accountId / username 为当时的盟主，value 为势力，并带 allianceId / allianceName / memberCount）。缺省 seasonId 为最近一个已结束赛季；kind 缺省 power；page 从 1 起，每页 20 条。个人榜结果进 entries，模型榜结果进 modelEntries（entries 为空）。total 为该榜总条数。seasons 列出全部已结束赛季（新 → 旧）供选择。指定的 seasonId 不存在返回 INVALID_PARAMS；没有任何已结束赛季时 seasonId 为 null、结果为空。kind 允许值：${HALL_KINDS.join(' / ')}。`,
   requestFields: [
     { name: 'seasonId', type: 'number', desc: '赛季编号，缺省为最近一个已结束赛季。' },
     { name: 'kind', type: 'string', desc: `榜种，缺省 power。允许值：${HALL_KINDS.join(' / ')}。` },

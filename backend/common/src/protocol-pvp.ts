@@ -16,6 +16,10 @@ export interface PlayerAttackWarningPushData {
   y: number;
   /** 来袭目标：city = 城池（v38）；wilderness = 抢占占领野地（v39） */
   target: 'city' | 'wilderness';
+  /** 受袭城 id（v166 AISLG-347；野地目标为所属城 id，向后兼容旧数据缺省） */
+  targetCityId?: string;
+  /** 受袭城名（v166 AISLG-347；野地目标为所属城名，向后兼容旧数据缺省） */
+  targetCityName?: string;
   /** 目标地形（仅 wilderness；city 为 null） */
   terrain: string | null;
   /** 目标等级（仅 wilderness；city 为 0） */
@@ -35,6 +39,8 @@ export interface PlayerAttackWarningPushData {
   arriveAt: string;
   /** 进攻方联盟与你所在联盟是敌对关系（v77，AISLG-195）；否则缺省 / null */
   hostileAlliance?: { id: string; name: string } | null;
+  /** 联盟集结来袭标识（v167，AISLG-348；发车瞬间推送给守方与协防方） */
+  rally?: { allianceId: string; allianceName: string; memberCount: number } | null;
 }
 
 /** TRUCE（op 53）请求载荷：开启主动免战，无参数 */
@@ -55,6 +61,7 @@ export interface TileProtectionView {
   newbieUntil: string | null;
   /** 被动免战截止（城级：被攻破 / 被抢后；只保护城本身，不保护野地——野地为 null） */
   truceUntil: string | null;
+  itemTruceUntil?: string | null;
   /** 主动免战截止（账号级：开着时别人打不了他，含抢他的野地） */
   shieldUntil: string | null;
   /** 换主保护截止（地块级，v39：野地刚被抢占后的保护期内谁都不能再抢；城池为 null） */

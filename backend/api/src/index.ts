@@ -5,15 +5,20 @@
 import fastify from 'fastify';
 import websocketPlugin from '@fastify/websocket';
 import type { WebSocket } from 'ws';
+import { startPerfReporter } from '../../common/src/perf-db';
 import { createPool, ensureSchema, readDbConfig } from '../../common/src/db';
+import { diagEnabled } from '../../common/src/diag-log';
 import { ensureWorld } from '../../common/src/world-db';
 import { seedArenaNpcs } from '../../common/src/arena-db';
 import { getTimeScale, refreshTimeScale, timeScaleStale } from '../../common/src/time-scale';
 import { fogConfigStale, refreshFogEnabled } from '../../common/src/fog-config';
 import { factionConfigStale, refreshFactionEnabled } from '../../common/src/faction-config';
 import { registerCors } from './cors';
-import { readApiPoolMax } from './pool-config';
+import { readApiPoolMax, readApiReadPoolMax } from './pool-config';
+import { startLoopMonitor } from './loop-monitor';
 import { startRequestStatsReporter } from './request-stats';
+import { activeTimingPids, applyLockWaitSample, instrumentPool } from './request-timing';
+import { startLockWaitSampler } from './lock-wait-sampler';
 import { handleMessage, handleConnectionClosed, type HandlerContext } from './handlers';
 import { createWxService, sweepWxTickets } from './handlers-wechat';
 import { createWechatClient, readWechatConfig } from './wechat';
@@ -76,17 +81,24 @@ async function main(): Promise<void> {
   const { host, port, database } = readDbConfig();
   console.log(`slg-api connecting to PostgreSQL ${host}:${port}/${database} ...`);
   const pool = createPool('slg-api', readApiPoolMax());
+  const readPool = createPool('slg-api-read', readApiReadPoolMax());
+  if (diagEnabled()) {
+    instrumentPool(pool); // AISLG-293：计量请求等池连接耗时
+    instrumentPool(readPool);
+  }
   // 启动迁移与世界生成可能跑十几秒的整表语句，走维护池（超时放宽），运行期请求仍走上面的 pool
   const maintenancePool = createPool('slg-api-maint', 2, { maintenance: true });
   await ensureSchema(maintenancePool);
   console.log('slg-api database schema ready');
   // v53（AISLG-145）：竞技场系统守擂者启动时补齐（只读路径不再为补种抢锁；幂等，咨询锁串行化）
   startRequestStatsReporter();
+  startLoopMonitor(pool); // AISLG-294：事件循环延迟与进程 CPU
   await seedArenaNpcs(pool);
   // v99（AISLG-239）：五方势力总开关要在世界生成前预热——ensureWorld 里按它决定放不放老巢
   await refreshFactionEnabled(pool).catch(() => undefined);
   // v12：首次启动生成世界并回填存量城池坐标（幂等；与 Worker 并发由咨询锁串行化）
   await ensureWorld(maintenancePool);
+  const stopPerf = startPerfReporter(maintenancePool);
   console.log('slg-api world ready');
   // v51（AISLG-138）：聊天屏蔽词表在启动时读入（配置了 CHAT_BANNED_WORDS_FILE 却读不到则启动失败）
   initBannedWordFilter();
@@ -118,7 +130,7 @@ async function main(): Promise<void> {
   const wxTtl = Number(process.env.WX_TICKET_TTL_SECONDS || 180);
   const wx = createWxService(wechatConfig ? createWechatClient(wechatConfig) : null, Number.isFinite(wxTtl) && wxTtl > 0 ? wxTtl : 180);
   const ctx: HandlerContext = {
-    pool, registry, wx, passwordDisabledHosts: readPasswordDisabledHosts(),
+    pool, readPool, registry, wx, passwordDisabledHosts: readPasswordDisabledHosts(),
     passwordSignup: createPasswordSignupService(readPasswordSignupEnabled()),
   };
   // 充值（v108，AISLG-251）：没配 CREEM_* 时整体关闭——CREATE_TOPUP 返回 TOPUP_UNAVAILABLE，
@@ -329,6 +341,12 @@ async function main(): Promise<void> {
   // 诊断（AISLG-173）：数据库链路探针（独立连接，不占池位）与事件循环卡顿监测；DIAG_LOG=0 时整体关闭
   const stopProbe = startDbProbe('slg-api');
   const stopLoopLag = startLoopLagMonitor('slg-api');
+  // AISLG-327：锁等待采样（只查当前借出连接的后端 pid；DIAG_LOG=0 时不建连接不起定时器）
+  const lockSampler = startLockWaitSampler({
+    name: 'slg-api',
+    activePids: activeTimingPids,
+    onSample: applyLockWaitSample,
+  });
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info(`received ${signal}, shutting down`);
@@ -338,11 +356,14 @@ async function main(): Promise<void> {
     wsHeartbeat.stop();
     stopProbe.stop();
     stopLoopLag();
+    lockSampler.stop();
     mapp?.stop();
     await notifier.stop();
     registry.closeAll(1001, 'server shutdown');
     await app.close();
+    await stopPerf();
     await pool.end();
+    await readPool.end();
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));

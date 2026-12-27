@@ -7,29 +7,23 @@ export const CITY_COPY_EN = {
   /** 城池切换条 */
   switcher: {
     title: 'Cities',
+    ordinaryTag: 'Regular branch',
+    fixedTag: 'Fixed City',
+    ordinaryMeta: (count: number, limit: number) => `Regular branches ${count}/${limit}`,
     levelTag: (level: number) => `Lv.${level}`,
     mainTag: 'Main City',
     tabTitle: (name: string, level: number, x: number | null, y: number | null) =>
       `${name} · City Lv.${level}${x !== null && y !== null ? ` · (${x},${y})` : ''}`,
-    branchQuota: (count: number, limit: number) => `Branch Cities ${count}/${limit}`,
-    branchLocked: (minGovernment: number) =>
-      `From Main City Government Hall Lv ${minGovernment}, NPC cities can be occupied as Branch Cities`,
     switching: 'Switching…',
     locate: 'Locate',
   },
-  /** 出征任务：占领 NPC 城（变分城） */
+  /** 出征任务：占领固定城（变分城） */
   worldMap: {
+    occupyOrdinaryHint: (min: number) => `Capture a regular branch: main government ≥ Lv${min}, origin government ≥ target level. Uses one regular branch slot.`,
     attackHintNpc:
       'Plunder: on victory, surviving troops carry off the stockpile by load (gold included; stockpiles do not ' +
-      'regenerate). Occupy: win and the city becomes your Branch City, taking over its buildings and remaining ' +
-      'stockpile. Scouting first is recommended',
-    taskOccupyNpcHint: (minGovernment: number) =>
-      `To make it a Branch City: Main City Government Hall ≥ Lv ${minGovernment}, Branch City slots not full, and ` +
-      `the target city's level ≤ the origin city's Government Hall level; unmet requests are rejected with the reason`,
+      'regenerate) without changing ownership. Scouting first is recommended',
     confirmOccupyNpc: 'Occupy as Branch City',
-    branchQuotaRow: (count: number, limit: number) => `Branch City slots ${count} / limit ${limit} (Famous Cities also take a slot)`,
-    branchFullHint: (count: number, limit: number) =>
-      `Branch City slots full (${count} / ${limit}): upgrade the Main City Government Hall for more slots, or discard a Branch City first`,
   },
   /** 自有城池间运输（v26 AISLG-79） */
   transport: {
@@ -61,6 +55,7 @@ export const CITY_COPY_EN = {
     legend: 'Famous City (fought in two stages; occupying grants an exclusive bonus)',
     stageOuter: 'Outer ring stage: clear the outer-ring garrison first',
     stageKeeper: 'Keeper stage: outer ring cleared — attack the keeper and occupy',
+    stageUnknown: 'Stage unknown: visible once in sight',
     eliteRow: (troop: string) => `Famous City exclusive troop: ${troop} (recruitable only in a branch city of this Famous City)`,
     bonus: (percent: number) => `Occupier-exclusive: this city's output +${percent}%`,
     effect: {
@@ -79,6 +74,8 @@ export const CITY_COPY_EN = {
       'A Famous City is fought in two stages: first march out and clear the outer ring (victories there yield no ' +
       'loot); once the outer ring is clear, march out again within the time limit to attack the keeper — you cannot ' +
       'occupy while the outer ring is not cleared',
+    hintUnknown:
+      'Out of sight, so whether the outer ring is cleared is unknown; scout or get it in view to confirm the stage before sending troops to occupy',
     hintKeeper:
       'Outer ring cleared: march out within the time limit to attack the keeper — plunder the stockpile or occupy ' +
       'the city as a Branch City (occupying grants an exclusive output bonus); when time runs out, the outer-ring ' +
@@ -108,10 +105,10 @@ export const CITY_COPY_EN = {
     promoted: (actor: string, name: string) => `${actor} was promoted to ${name}`,
   },
   errors: {
+    ordinaryFull: 'Regular branch slots are full. Free a slot first.',
+    discardCooldown: 'The recapture cooldown for this discarded city has not ended.',
     governmentTooLow:
-      'Occupying an NPC city requires the Main City Government Hall at the specified level (see the Branch City quota hint)',
-    branchLimit:
-      'Branch City slots are full (limit = Main City Government Hall level ÷ 2, rounded down, Famous Cities included; upgrade the Main City Government Hall or discard a Branch City to free a slot)',
+      'Occupying a branch city requires the Main City Government Hall at the specified level (see the occupy hint)',
     outerNotCleared:
       'The outer-ring garrison of this Famous City is not cleared yet — march out and clear the outer ring first ' +
       '(Plunder); once cleared, you can attack the keeper and occupy within the time limit',

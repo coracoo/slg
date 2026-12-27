@@ -13,6 +13,7 @@ import {
   type ErrorCode,
   type Resources,
 } from './protocol';
+import { moveCityErrorText } from './moveCityText';
 import { getCopy } from '../i18n/bundle';
 import { formatClock, formatDurationText } from './format';
 
@@ -148,6 +149,8 @@ export function renameErrorText(code: ErrorCode | undefined, message: string | u
   switch (code) {
     case 'INVALID_PARAMS':
       return COPY.errors.rename.invalidParams;
+    case 'FIXED_CITY_RENAME':
+      return COPY.errors.rename.fixedCity;
     default:
       return message ?? COPY.errors.rename.fallback;
   }
@@ -297,8 +300,10 @@ export function marchErrorText(
   message: string | undefined,
   data?: Record<string, unknown>,
 ): string {
-  const { COPY, CITY_COPY, DEFENSE_COPY, HERO_COPY, EXTRA_STATE } = getCopy();
+  const { COPY, CITY_COPY, DEFENSE_COPY, HERO_COPY, EXTRA_STATE, EXTRA_MAP, ALLIANCE_COPY } = getCopy();
   switch (code) {
+    case 'MOVE_CITY_ATTACK_LOCK':
+      return moveCityErrorText(code, message, data);
     case 'TARGET_NOT_ATTACKABLE':
       return COPY.errors.world.targetNotAttackable;
     case 'INSUFFICIENT_TROOPS':
@@ -323,6 +328,56 @@ export function marchErrorText(
       return EXTRA_STATE.errorText.targetInTruce;
     case 'SELF_TRUCE_ACTIVE':
       return EXTRA_STATE.errorText.selfTruceActive;
+    case 'ITEM_TRUCE_ACTIVE':
+      return EXTRA_STATE.errorText.itemTruceActive;
+    case 'ITEM_TRUCE_COOLDOWN':
+      return EXTRA_STATE.errorText.itemTruceCooldown;
+    case 'ITEM_TRUCE_INCOMING':
+      return EXTRA_STATE.errorText.itemTruceIncoming;
+    case 'ITEM_TRUCE_DURABILITY':
+      return EXTRA_STATE.errorText.itemTruceDurability;
+    case 'ITEM_TRUCE_NOT_ACTIVE':
+      return EXTRA_STATE.errorText.itemTruceNotActive;
+    case 'TRADE_PERMIT_ACTIVE':
+      return EXTRA_STATE.errorText.tradePermitActive;
+    case 'TRADE_PERMIT_NO_SEASON':
+      return EXTRA_STATE.errorText.tradePermitNoSeason;
+    case 'TRANSFER_NOT_FIXED_CITY':
+    case 'TRANSFER_NOT_SAME_ALLIANCE':
+    case 'TRANSFER_ALLY_TOO_SHORT':
+    case 'TRANSFER_COOLDOWN':
+    case 'TRANSFER_EXISTS':
+    case 'TRANSFER_NOT_FOUND':
+    case 'TRANSFER_EXPIRED':
+    case 'TRANSFER_TARGET_GOV_LOW':
+    case 'TRANSFER_DURABILITY_LOW':
+    case 'TRANSFER_UNDER_ATTACK':
+    case 'TRANSFER_IN_TRUCE':
+    case 'TRANSFER_FORBIDDEN':
+      return ALLIANCE_COPY.transfer.errors[code] ?? ALLIANCE_COPY.transfer.errors.fallback;
+    case 'RALLY_NOT_FOUND':
+    case 'RALLY_LIMIT':
+    case 'RALLY_FULL':
+    case 'RALLY_ALREADY_JOINED':
+    case 'RALLY_NOT_JOINED':
+    case 'RALLY_INVALID_STATUS':
+    case 'RALLY_EMPTY':
+    case 'RALLY_NO_ARRIVED_MEMBERS':
+    case 'RALLY_TARGET_INVALID':
+    case 'RALLY_FORBIDDEN':
+      return ALLIANCE_COPY.rally.errors[code] ?? ALLIANCE_COPY.rally.errors.fallback;
+    case 'HELP_NOT_FOUND':
+    case 'HELP_REQUEST_EXISTS':
+    case 'HELP_COOLDOWN':
+    case 'HELP_DAILY_LIMIT':
+    case 'HELP_SINGLE_LIMIT':
+    case 'HELP_EXPIRED':
+    case 'HELP_INVALID_STATUS':
+    case 'HELP_SELF_DONATE':
+    case 'HELP_GOVERNMENT_TOO_LOW':
+    case 'HELP_JOIN_TIME_TOO_SHORT':
+    case 'HELP_AMOUNT_EXCEEDS_REMAINING':
+      return ALLIANCE_COPY.help.errors[code] ?? ALLIANCE_COPY.help.errors.fallback;
     case 'TILE_PROTECTED':
       return EXTRA_STATE.errorText.tileProtected;
     case 'ALLY_NOT_ATTACKABLE':
@@ -348,8 +403,11 @@ export function marchErrorText(
       return message ?? CITY_COPY.errors.outerNotCleared;
     case 'GOVERNMENT_TOO_LOW':
       return message ?? CITY_COPY.errors.governmentTooLow;
+    // AISLG-316：特殊 NPC 城仍不可占领
     case 'BRANCH_LIMIT':
-      return message ?? CITY_COPY.errors.branchLimit;
+      return CITY_COPY.errors.ordinaryFull;
+    case 'NPC_CITY_NOT_OCCUPIABLE':
+      return message ?? EXTRA_MAP.fixedCity.plunderOnly;
     // v111（AISLG-259）名城任期轮换：已占名城 / 到期封禁（封禁附 bannedUntil 与剩余秒数）
     case 'FAMOUS_LIMIT':
       return message ?? CITY_COPY.famous.unbannedRow;

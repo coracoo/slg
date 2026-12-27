@@ -87,8 +87,9 @@ export const EXTRA_STATE = {
       `进攻 ${pos} 获胜，已占领为分城${survivors ? `，幸存 ${survivors} 进城驻守` : ''}`,
     wonNotOccupied: (pos: string, reason: string, survivors: string) =>
       `进攻 ${pos} 获胜但未占领（${reason}），幸存部队返程${survivors ? `（${survivors}）` : ''}`,
-    wonNotOccupiedBranchFull: (pos: string, survivors: string) =>
-      `进攻 ${pos} 获胜，因分城名额已满未能占领，幸存部队返程${survivors ? `（${survivors}）` : ''}`,
+    conquestHitWon: (pos: string, defense: string, damage: string, ramTail: string, lootTail: string, survivors: string) =>
+      `攻破 ${pos} 城防（${defense}，一击 −${damage}${ramTail}）${lootTail}，幸存部队返程${survivors ? `（${survivors}）` : ''}`,
+    conquestLootTail: (loot: string) => `，阶段掠夺${loot}`,
     wonLoot: (pos: string, loot: string, survivors: string) =>
       `进攻 ${pos} 获胜：掠得${loot}${survivors ? `，幸存 ${survivors}` : ''}`,
     pvpCityWhere: (pos: string, owner: string) => `${pos}（${owner} 的城）`,
@@ -145,11 +146,12 @@ export const EXTRA_STATE = {
       `${who} 攻破了你的分城 ${pos}——城防归零，城已易主（${defense}）`,
     pvpTruceUntil: (clock: string) => `，城免战至 ${clock}`,
     pvpRamBonus: (ram: number) => `，含冲车 +${ram}`,
-    pvpConquestHit: (who: string, defense: string, damage: string, ramTail: string, truce: string) =>
-      `${who} 攻破了你的城防（${defense}，一击 −${damage}${ramTail}）${truce}`,
+    pvpLossTail: (losses: string) => `，我方损失 ${losses}`,
+    pvpConquestHit: (who: string, pos: string, defense: string, damage: string, ramTail: string, truce: string, lootTail = '', lossTail = '') =>
+      `${who} 攻破了你的城 ${pos}（${defense}，一击 −${damage}${ramTail}）${lossTail}${lootTail}${truce}`,
     pvpTrucePeriodUntil: (clock: string) => `，城进入免战期至 ${clock}`,
-    pvpLooted: (who: string, pos: string, loot: string, truce: string) =>
-      `${who} 攻破了你的城 ${pos}，被掠${loot}${truce}`,
+    pvpLooted: (who: string, pos: string, loot: string, truce: string, lossTail = '') =>
+      `${who} 攻破了你的城 ${pos}${lossTail}，被掠${loot}${truce}`,
     pvpNoLoot: '空手而归',
     /** city_conquered 事件的城名兜底 */
     branchFallback: '分城',
@@ -184,7 +186,6 @@ export const EXTRA_STATE = {
   denial: {
     TERRITORY_LIMIT: '已达官府占领上限',
     GOVERNMENT_TOO_LOW: '主城官府不足 3 级',
-    BRANCH_LIMIT: '分城名额已满',
     TARGET_LEVEL_TOO_HIGH: '目标城等级高于出发城官府等级',
   } as Record<string, string>,
   /** api/errorText.ts：本地兜底的人读提示（错误码映射仍在 errorText.ts） */
@@ -193,6 +194,13 @@ export const EXTRA_STATE = {
     newbieProtected: '对方处于新手保护期（注册 3 天或官府 8 级前），不能被侦察 / 攻击；等保护结束再打',
     targetInTruce: '对方处于免战期（被打后免战或主动免战），期间不能再被攻击',
     selfTruceActive: '你的主动免战生效中，不能出兵攻打玩家（打野地 / NPC 不受影响）',
+    itemTruceActive: '当前已有生效中的免战（被动、免费主动或道具免战），无法开启新的免战',
+    itemTruceCooldown: '免战牌仍在账号共享冷却中（24 小时基准随缩放）',
+    itemTruceIncoming: '该城正有其他玩家的进攻或侦察部队在途，暂时不能使用免战牌',
+    itemTruceDurability: '分城城防值未满 100，暂时不能使用免战牌',
+    itemTruceNotActive: '该城池没有生效中的道具免战可解除',
+    tradePermitActive: '本赛季通商令已生效，不可叠加',
+    tradePermitNoSeason: '当前无进行中赛季或本赛季已结束，无法使用通商令',
     tileProtected: '该野地刚换主人，处于保护期（约 1 小时基准随倍速缩短），期间不能再抢',
     allyNotAttackable: '盟友不可攻击：同一联盟的成员之间不能掠夺、抢野地、占领分城或侦察',
     movingTargetGone: '该移动目标已消失（被击败或过时），请重新选择目标',

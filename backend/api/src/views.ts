@@ -66,8 +66,11 @@ import { FAMOUS_PRODUCTION_BONUS_PERCENT } from '../../common/src/famous-city';
 import { readCargo } from '../../common/src/transport';
 import { cityInBattle } from '../../common/src/city-battle';
 import { projectStarvation } from '../../common/src/starvation';
+import { loadCityExpansion, type CityExpansion } from '../../common/src/city-economy';
 import { deployLimit, isGovernmentCapped, towerStats } from '../../common/src/building-effects';
-import { famousEffectView, famousTowerPercent, famousWallExtraPercent } from '../../common/src/famous-effects';
+import { eliteTroopOf, famousEffectView, famousTowerPercent, famousWallExtraPercent } from '../../common/src/famous-effects';
+import { effectiveFamousEffectName, eliteTroopOfFixedCity } from '../../common/src/fixed-cities';
+import { loadFixedCityByCityId } from '../../common/src/fixed-city-db';
 import { constructionReductionPercent, defenseExtraPercent, repairPercent, type TechLevels } from '../../common/src/tech';
 import { defenseCap } from '../../common/src/city-defense';
 import {
@@ -79,6 +82,7 @@ import {
 } from '../../common/src/city-defense-db';
 import { assistCap } from '../../common/src/city-assist';
 import { loadAssistsFromCity, loadCityAssists } from '../../common/src/city-assist-db';
+import { countCityRallyDeployments } from '../../common/src/alliance-rally-db';
 import type { AssistOutView, AssistView } from '../../common/src/protocol-assist';
 import { loadTechLevels } from '../../common/src/tech-db';
 import { cityStratagemView, loadActiveCityEffects } from '../../common/src/stratagem-db';
@@ -241,6 +245,8 @@ export interface CitySnapshot {
   /** 协防（v74）：驻扎在本城的盟友部队与本城派出的部队 */
   assistsIn: AssistView[];
   assistsOut: AssistOutView[];
+  /** 联盟集结（v167，AISLG-348）：本城参加的待命/行军中集结数量（计入校场占用） */
+  ralliesOutCount?: number;
   /** 本城进行中的行军（v12） */
   marches: MarchRow[];
   /** 本城占领的野地（v12，含驻军总数） */
@@ -252,6 +258,10 @@ export interface CitySnapshot {
   /** 洛阳之主联盟的全员产量加成（v79，AISLG-200；0 或 5） */
   luoyangBonusPercent: number;
   famousName: string | null;
+  /** 固定城编号（AISLG-337）：位于固定城坐标时有值；普通城为 null */
+  fixedCityId: number | null;
+  /** 生效的名城特色 / 25 级主题建筑名（AISLG-338：固定城编号优先，回落存量旧名城 famousName） */
+  effectName: string | null;
   /** 名城任期到期时刻（v111，AISLG-259）：名城的分城才有值；普通城为 null */
   famousExpiresAt: Date | null;
   /** 城守产量加成（百分数，v36 AISLG-115：四资源非金）与城守武将；未任为 0 / null */
@@ -263,6 +273,8 @@ export interface CitySnapshot {
   techs: TechLevels;
   /** 主城免战截止（v22 AISLG-40）：被 NPC 攻破后写入，免战期内不入袭击目标池；从未被攻破为 null */
   truceUntil: Date | null;
+  itemTruceUntil: Date | null;
+  itemTruceNextAt: Date | null;
   /** 新手保护截止（v38 AISLG-122，账号级）：期内别人不能侦察 / 攻击他；已出保为 null */
   newbieUntil: Date | null;
   /** 主动免战截止（v38 AISLG-122，账号级）：TRUCE 开启后写入；未开启为 null */
@@ -282,6 +294,8 @@ export interface CitySnapshot {
   troopPools: Record<TroopPoolKind, TroopPoolView>;
   /** 生效中的计谋效果（v86，AISLG-211）：欺敌 / 十面埋伏 / 趁火打劫 */
   stratagems: CityStratagemView;
+  /** AISLG-317：固定分城的扩张折扣（非粮产出 / 人口乘数；主城与存量普通分城恒为 1） */
+  expansion: CityExpansion;
 }
 
 /** 在已开启的事务内锁定城池行并结算生产；调用方负责 BEGIN / COMMIT */
@@ -318,6 +332,11 @@ export async function lockCitySnapshot(
   const armyFoodUsePerHour = await loadArmyFoodUsePerHour(client, row.id);
   // v36（AISLG-115）：城守（产量加成 + 守城加成的数据源）
   const guard = await loadCityGuard(client, row.id);
+  // AISLG-317：固定分城折扣（展示与结算同一个出口，粮食不受影响）
+  const expansion = await loadCityExpansion(client, row.id);
+  // AISLG-337/338：按坐标识别固定城编号，解析专属兵、特色效果与 25 级主题建筑归属（不写 famous_name，保留固定城经济规则）
+  const fixedCity = await loadFixedCityByCityId(client, row.id);
+  const effectName = effectiveFamousEffectName(row.famous_name, fixedCity ? fixedCity.id : null);
   const settled = await settleCityProduction(
     client,
     row,
@@ -343,7 +362,7 @@ export async function lockCitySnapshot(
   const stratagems = cityStratagemView(await loadActiveCityEffects(client, row.id, row.db_now));
   // v38（AISLG-122）：账号级保护状态（新手保护 / 主动免战）
   const accountRes = await client.query(
-    `SELECT a.newbie_until, a.self_truce_until, a.self_truce_used_at, a.nobility,
+    `SELECT a.newbie_until, a.self_truce_until, a.self_truce_used_at, a.nobility, a.item_truce_city_id, a.item_truce_until, a.item_truce_next_at,
             COALESCE(al.luoyang_holder, false) AS luoyang_holder
      FROM accounts a
      LEFT JOIN alliance_members am ON am.account_id = a.id
@@ -352,7 +371,7 @@ export async function lockCitySnapshot(
     [accountId],
   );
   const accountRow = accountRes.rows[0] as
-    | { newbie_until: Date | null; self_truce_until: Date | null; self_truce_used_at: Date | null; nobility: number; luoyang_holder: boolean }
+    | { newbie_until: Date | null; self_truce_until: Date | null; self_truce_used_at: Date | null; item_truce_city_id: string | null; item_truce_until: Date | null; item_truce_next_at: Date | null; nobility: number; luoyang_holder: boolean }
     | undefined;
   const recruitRes = await client.query(
     `SELECT * FROM recruits
@@ -364,6 +383,7 @@ export async function lockCitySnapshot(
   const defenseCrafts = await loadDefenseCrafts(client, row.id);
   const assistsIn = await loadCityAssists(client, row.id);
   const assistsOut = await loadAssistsFromCity(client, row.id);
+  const ralliesOutCount = await countCityRallyDeployments(client, row.id);
   const marchRes = await client.query(
     `SELECT * FROM marches
      WHERE from_city_id = $1 AND status = 'marching'
@@ -383,6 +403,8 @@ export async function lockCitySnapshot(
     x: row.x,
     y: row.y,
     truceUntil: row.truce_until,
+    itemTruceUntil: accountRow?.item_truce_city_id === row.id ? accountRow.item_truce_until : null,
+    itemTruceNextAt: accountRow?.item_truce_next_at ?? null,
     newbieUntil: accountRow?.newbie_until ?? null,
     shieldUntil: accountRow?.self_truce_until ?? null,
     nobility: Math.max(0, Number(accountRow?.nobility ?? 0)),
@@ -392,6 +414,8 @@ export async function lockCitySnapshot(
     mainCityId,
     mutinyNextAt: row.mutiny_next_at,
     famousName: row.famous_name,
+    fixedCityId: fixedCity ? fixedCity.id : null,
+    effectName,
     famousExpiresAt: row.famous_name ? row.famous_expires_at : null,
     productionBonusPercent: row.famous_name ? FAMOUS_PRODUCTION_BONUS_PERCENT : 0,
     luoyangBonusPercent: accountRow?.luoyang_holder ? 5 : 0,
@@ -414,16 +438,18 @@ export async function lockCitySnapshot(
     defenseCrafts,
     assistsIn,
     assistsOut,
+    ralliesOutCount,
     marches: marchRes.rows as MarchRow[],
     territory,
     facilities,
+    expansion,
   };
 }
 
 /** 本城在外部队数（v30，AISLG-80）：进行中的行军（含返程）+ 本城占领野地的驻军（每块野地算一支）；交易所商队不带兵，不占名额 */
-export function deployCountOf(snap: Pick<CitySnapshot, 'marches' | 'territory'> & { assistsOut?: unknown[] }): number {
+export function deployCountOf(snap: Pick<CitySnapshot, 'marches' | 'territory'> & { assistsOut?: unknown[]; ralliesOutCount?: number }): number {
   const troopMarches = snap.marches.filter((march) => march.purpose !== 'caravan').length;
-  return troopMarches + snap.territory.length + (snap.assistsOut?.length ?? 0);
+  return troopMarches + snap.territory.length + (snap.assistsOut?.length ?? 0) + (snap.ralliesOutCount ?? 0);
 }
 
 /** 按建筑类型展开数量（0/1）与等级两张映射（v7 起为九种建筑） */
@@ -434,6 +460,7 @@ export function toCityView(snap: CitySnapshot): CityView {
   const records = cityBuildingRecords(snap.levels, isMainCity);
   const production = productionPerHour(
     snap.levels, territoryDisplayRates(snap.territory), snap.productionBonusPercent + snap.luoyangBonusPercent, snap.techs, snap.guardProductionPercent,
+    snap.expansion.multiplier,
   );
   const roundedProduction = {} as Record<ProducedResource, number>;
   for (const key of Object.keys(production) as Array<keyof typeof production>) {
@@ -454,15 +481,16 @@ export function toCityView(snap: CitySnapshot): CityView {
     buildings: records.buildings,
     levels: records.levels,
     // v6：下一步动作成本（未建=建造成本，已建未满级=升级成本）
-    costs: cityActionCosts(snap.levels, isMainCity, snap.famousName, constructionReductionPercent(snap.techs)),
-    // v63（AISLG-167）：各建筑等级上限；名城主题建筑为 25，其余 20
-    levelMax: buildingLevelMaxes(snap.famousName),
+    costs: cityActionCosts(snap.levels, isMainCity, snap.effectName, constructionReductionPercent(snap.techs)),
+    // v63（AISLG-167；AISLG-338 迁移至对应固定城）：各建筑等级上限；主题建筑为 25，其余 20
+    levelMax: buildingLevelMaxes(snap.effectName),
     farms: records.buildings.farm ?? 0,
     production: roundedProduction,
     population: {
       current: snap.population,
       cap: popCap(snap.levels.house),
-      growthPerHour: populationGrowthPerHour(snap.levels.house),
+      // AISLG-317：固定分城的人口增长与非粮同幅递减（上限不打折）
+      growthPerHour: populationGrowthPerHour(snap.levels.house) * snap.expansion.multiplier,
     },
     storage: storageCaps(snap.levels, snap.techs),
     army: { ...snap.army },
@@ -479,6 +507,8 @@ export function toCityView(snap: CitySnapshot): CityView {
     // v20：全局时间缩放（AISLG-38）——客户端本地折算时长（冷却剩余等）用
     timeScale: getTimeScale(),
     truceUntil: snap.truceUntil ? snap.truceUntil.toISOString() : null,
+    itemTruceUntil: snap.itemTruceUntil && snap.itemTruceUntil > new Date() ? snap.itemTruceUntil.toISOString() : null,
+    itemTruceNextAt: snap.itemTruceNextAt && snap.itemTruceNextAt > new Date() ? snap.itemTruceNextAt.toISOString() : null,
     newbieUntil: snap.newbieUntil ? snap.newbieUntil.toISOString() : null,
     shieldUntil: snap.shieldUntil ? snap.shieldUntil.toISOString() : null,
     shieldNextAt: (() => {
@@ -493,10 +523,12 @@ export function toCityView(snap: CitySnapshot): CityView {
           ? Math.max(0, Math.min(100, Number(snap.durability ?? 100)))
           : settleDurability(snap.durability, snap.durabilitySettledAt, snap.truceUntil, new Date(), repairPercent(snap.techs)),
     famousName: snap.famousName,
+    fixedCityId: snap.fixedCityId,
+    eliteTroop: eliteTroopOfFixedCity(snap.fixedCityId) ?? eliteTroopOf(snap.famousName),
     famousExpiresAt: snap.famousExpiresAt ? snap.famousExpiresAt.toISOString() : null,
     productionBonusPercent: snap.productionBonusPercent,
     luoyangBonusPercent: snap.luoyangBonusPercent,
-    famousEffect: famousEffectView(snap.famousName),
+    famousEffect: famousEffectView(snap.effectName),
     guard: snap.guardHero
       ? { heroId: snap.guardHero.id, ...snap.guardHero, bonusPercent: snap.guardProductionPercent }
       : null,
@@ -511,11 +543,12 @@ export function toCityView(snap: CitySnapshot): CityView {
     // v74（AISLG-194）：协防列表（城主 / 派出方各自可见）与接收上限
     assistIn: snap.assistsIn,
     assistOut: snap.assistsOut,
-    assistCap: assistCap(snap.famousName),
-    defenseBonus: wallBasePercent(snap.levels.wall) + defenseExtraPercent(snap.techs) + famousWallExtraPercent(snap.famousName),
+    assistCap: assistCap(snap.effectName),
+    defenseBonus: wallBasePercent(snap.levels.wall) + defenseExtraPercent(snap.techs) + famousWallExtraPercent(snap.effectName),
     techs: { ...snap.techs },
     // v30（AISLG-80）：在外部队 = 行军中（含返程）+ 驻守野地；上限 = 校场等级（未建按 1）
     // v117（AISLG-269）：上限改成生效值 max(1, min(校场等级, 官府等级))，并给出校场实际等级与被官府压住的标记
+    // v130（AISLG-297）：上限扩大 5 倍 = max(1, min(校场等级, 官府等级)) × 5（未建保底 5）
     starveAt: starvation.starveAtMs === null ? null : new Date(starvation.starveAtMs).toISOString(),
     mutinyNextAt: snap.mutinyNextAt ? snap.mutinyNextAt.toISOString() : null,
     deploy: {
@@ -524,7 +557,7 @@ export function toCityView(snap: CitySnapshot): CityView {
       paradeLevel: snap.levels.parade_ground,
       governmentCapped: isGovernmentCapped(snap.levels.parade_ground, snap.levels.government),
     },
-    tower: towerStats(snap.levels.arrow_tower, famousTowerPercent(snap.famousName)),
+    tower: towerStats(snap.levels.arrow_tower, famousTowerPercent(snap.effectName)),
     marches: snap.marches.map(marchView),
     territory: snap.territory.map((tile) => {
       const sizes = territoryClusterSizes(snap.territory);

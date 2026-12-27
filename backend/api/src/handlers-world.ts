@@ -1,3 +1,4 @@
+import { phase } from '../../common/src/perf';
 // 世界地图协议的处理逻辑：GET_WORLD_MAP / GET_TILE / MARCH（v12 起）。RECALL_GARRISON 见 handlers-recall.ts。
 // 协议分发见 handlers.ts。共同约定：
 // - 出征与召回在事务内先锁城池行（cities → world_tiles 的全局锁序，与 Worker 一致）、
@@ -6,7 +7,7 @@
 //   「玩家对抗」阶段开放，当前返回 TARGET_NOT_ATTACKABLE；
 // - v16 出征任务（MARCH.task，缺省 plunder）：野地掠夺 / 占领（占领上限 = 官府等级，
 //   发起时初核 TERRITORY_LIMIT，Worker 到达复核）；NPC 城掠夺或占领（v24 AISLG-58：
-//   占领变分城，资格见 common/src/branch-city.ts）；掠夺冷却 24 小时（plundered_at，
+//   占领变分城，资格见 common/src/branch-city.ts）；掠夺冷却（野地 18 / NPC 城 24 小时）（plundered_at，
 //   发起时校验 PLUNDER_COOLDOWN，Worker 到达在锁内复核）。
 // - v24：城池类协议可选 data.cityId 指定出发城（分发层经 city-scope 带入快照加锁）。
 
@@ -30,14 +31,19 @@ import {
   inWorld,
   marchTravelSeconds,
 } from '../../common/src/world';
-import { PLUNDER_COOLDOWN_MS } from '../../common/src/plunder';
+import { plunderCooldownMs } from '../../common/src/plunder';
 import type { TileRow } from '../../common/src/world-db';
 import { readIntInRange, respondError, respondOk } from './frames';
 import type { HandlerContext } from './handlers';
 import type { ConnInfo } from './connections';
 import { loadFogTileDetail, loadFogWindow, withFogRequest } from './fog-view';
 import { loadVisibleMarches } from './fog-enemy-marches';
-import { deployCountOf, loadCityState, lockCitySnapshot, marchView, type MarchRow } from './views';
+import { loadMarchErrorCity } from './march-error-city';
+import { marchView, type MarchRow } from './views';
+import { lockCityForMarch } from './march-city-lock';
+import { readPoolOf } from './pool-config';
+import { currentCityId } from './city-scope';
+import { cityMarchQueueKey, runInCityMarchQueue } from './city-action-queue';
 import { canDeployMore, stationPercent } from '../../common/src/building-effects';
 import { famousMarchPercent } from '../../common/src/famous-effects';
 import { checkHeroMarchable } from './handlers-hero';
@@ -48,16 +54,23 @@ import { decreeMarchSpeedPercent } from '../../common/src/luoyang';
 import { carryingPercent, marchingPercent } from '../../common/src/tech';
 import { resolveIntercept, resolveMarchTarget } from './march-target';
 import { breakNewbieProtection, insertAttackWarning, pushAttackWarning } from './pvp';
-import { blindEligibleTask, isUnknownTarget } from './fog-march';
-import { ensureFogState } from '../../common/src/fog-db';
+import { blindEligibleTask, cellVisibility } from './fog-march';
 import { getFogEnabled } from '../../common/src/fog-config';
+import { moveAttackAllowed } from './move-city-march';
 import { cityDispatchBlockedSeconds } from './stratagem-target';
-import { moveAttackLockRetry } from '../../common/src/move-city-db';
 
-/** 事务内取数据库 now（十面埋伏等判定的统一时钟） */
-async function dbNowOf(client: pg.PoolClient): Promise<Date> {
-  const res = await client.query(`SELECT now() AS now`);
-  return res.rows[0].now as Date;
+/** 出征目标校验拒绝时，仅本城状态相关限制才需要附带城池快照（AISLG-323）：
+ *  目标冷却 / 保护 / 不可攻类拒绝跳过二次 loadCityState，避免高频空打放大写池拥堵。 */
+const CITY_STATE_TARGET_REJECTS = new Set([
+  'TERRITORY_LIMIT',
+  'GOVERNMENT_TOO_LOW',
+  'BRANCH_LIMIT',
+  'TARGET_LEVEL_TOO_HIGH',
+  'FAMOUS_LIMIT',
+]);
+
+export function marchTargetRejectNeedsCityState(reason: string | undefined): boolean {
+  return reason !== undefined && CITY_STATE_TARGET_REJECTS.has(reason);
 }
 
 /**
@@ -95,9 +108,10 @@ export async function handleGetWorldMap(
   seq: number | undefined,
   data: Record<string, unknown> | undefined,
 ): Promise<void> {
-  const window = await resolveMapWindow(ctx.pool, conn.accountId as string, data);
+  const pool = readPoolOf(ctx);
+  const window = await resolveMapWindow(pool, conn.accountId as string, data);
   // v92（AISLG-224）：战争迷雾裁剪（开关关闭时原样返回，fog = visible）
-  const tiles = await loadFogWindow(ctx.pool, conn.accountId as string, window.x, window.y, window.w, window.h);
+  const tiles = await loadFogWindow(pool, conn.accountId as string, window.x, window.y, window.w, window.h);
   respondOk(ctx.registry, conn, op, seq, {
     size: WORLD_SIZE,
     x: window.x,
@@ -127,8 +141,9 @@ export async function handleGetVisibleMarches(
     respondOk(ctx.registry, conn, op, seq, { serverTime: new Date().toISOString(), marches: [] });
     return;
   }
-  const window = await resolveMapWindow(ctx.pool, accountId, data);
-  const payload = await withFogRequest(ctx.pool, accountId, async (req) => {
+  const pool = readPoolOf(ctx);
+  const window = await resolveMapWindow(pool, accountId, data);
+  const payload = await withFogRequest(pool, accountId, async (req) => {
     const marches = await loadVisibleMarches(req.client, {
       accountId,
       sources: req.sources,
@@ -155,7 +170,7 @@ export async function handleGetTile(
     return;
   }
   // v92（AISLG-224）：未探索的格返回 TILE_UNEXPLORED（不泄露任何地块信息）
-  const result = await loadFogTileDetail(ctx.pool, conn.accountId as string, x as number, y as number);
+  const result = await loadFogTileDetail(readPoolOf(ctx), conn.accountId as string, x as number, y as number);
   if (result.kind === 'missing') {
     respondError(ctx.registry, conn, op, seq, 'INVALID_PARAMS');
     return;
@@ -183,11 +198,12 @@ export async function handleMarch(
 ): Promise<void> {
   const accountId = conn.accountId as string;
   const role = conn.role as InitiatorRole;
+  await runInCityMarchQueue(cityMarchQueueKey(accountId, currentCityId()), async () => {
   const client = await ctx.pool.connect();
   try {
     await client.query('BEGIN');
     // 锁序：cities → world_tiles（与 Worker 一致，避免死锁环）
-    const snap = await lockCitySnapshot(client, accountId);
+    const snap = await lockCityForMarch(client, accountId);
     if (!snap) {
       await client.query('ROLLBACK');
       respondError(ctx.registry, conn, op, seq, 'INTERNAL');
@@ -199,58 +215,71 @@ export async function handleMarch(
       respondError(ctx.registry, conn, op, seq, 'INTERNAL');
       return;
     }
+    const dbNow = snap.dbNow;
+    const card = await client.query(
+      `SELECT item_truce_until FROM accounts WHERE id = $1 AND item_truce_city_id = $2 AND item_truce_until > clock_timestamp()`,
+      [accountId, snap.cityId],
+    );
+    const cardUntil: Date | undefined = card.rows[0]?.item_truce_until;
     // v86（AISLG-211）：中了十面埋伏的城不能派出任何部队（出征 / 调兵 / 运输 / 侦察 / 协防；召回不受影响）
-    const ambushLeft = await cityDispatchBlockedSeconds(client, snap.cityId, await dbNowOf(client));
+    const ambushLeft = await cityDispatchBlockedSeconds(client, snap.cityId, dbNow);
     if (ambushLeft !== null) {
       await client.query('ROLLBACK');
       respondError(ctx.registry, conn, op, seq, 'CITY_AMBUSHED', { retryAfterSeconds: ambushLeft });
       return;
     }
     // v30（AISLG-80）：本城在外部队数已达校场等级 → 拒绝新的出征（已在外的不受影响）
-    // v117（AISLG-269）：上限 = max(1, min(校场等级, 官府等级))，官府过低每样只能派保底 1 支
-    if (!canDeployMore(deployCountOf(snap), snap.levels.parade_ground, snap.levels.government)) {
+    // v117（AISLG-269）：上限 = max(1, min(校场等级, 官府等级))，v130（AISLG-297）：扩大 5 倍（保底 5 支）
+    if (!canDeployMore(snap.deployCount, snap.levels.parade_ground, snap.levels.government)) {
       await client.query('ROLLBACK');
-      const cityState = await loadCityState(ctx.pool, accountId);
+      const cityState = await loadMarchErrorCity(client, accountId);
       respondError(ctx.registry, conn, op, seq, 'DEPLOY_LIMIT', cityState ? { city: cityState } : undefined);
       return;
     }
-    const tileRes = await client.query(`SELECT * FROM world_tiles WHERE x = $1 AND y = $2 FOR UPDATE`, [x, y]);
-    const tile = (tileRes.rowCount ? tileRes.rows[0] : null) as TileRow | null;
-    const nowRes = await client.query(`SELECT now() AS now`);
-    const dbNow = nowRes.rows[0].now as Date;
-    // v91（AISLG-220）：指定坐标迁城后 12 小时内，这座城不能发起攻击类出征（运输 / 调兵 / 增援自己野地不受限）
-    const moveLockLeft = await moveAttackLockRetry(client, accountId, snap.cityId, tile, task, targetId, dbNow);
-    if (moveLockLeft !== null) {
+    // 截击的坐标只用于校验移动路线，不读取该格的归属。
+    const tileRes = targetId ? null : await client.query(`SELECT * FROM world_tiles WHERE x = $1 AND y = $2 FOR UPDATE`, [x, y]);
+    const tile = (tileRes?.rows[0] ?? null) as TileRow | null;
+    const moveLock = snap.moveLock;
+    const fogEligible = !targetId && blindEligibleTask(task) && inWorld(x, y);
+    const lockDenied = moveLock && !targetId && !(await moveAttackAllowed(client, accountId, tile, task));
+    let target = lockDenied
+      ? { purpose: null }
+      : targetId
+        ? await phase('target_ms', () => resolveIntercept(client, targetId, x, y, dbNow))
+        : await phase('target_ms', () => resolveMarchTarget(client, accountId, snap.cityId, tile, task, snap.levels.government, dbNow));
+    const visibility = !target.purpose && fogEligible ? await phase('visibility_ms', () => cellVisibility(client, accountId, x, y, dbNow)) : 'visible';
+    const fogDenied = visibility === 'unknown' || (moveLock !== null && visibility === 'explored');
+    if (lockDenied && !fogDenied) {
       await client.query('ROLLBACK');
-      respondError(ctx.registry, conn, op, seq, 'MOVE_CITY_ATTACK_LOCK', { retryAfterSeconds: moveLockLeft });
+      respondError(ctx.registry, conn, op, seq, 'MOVE_CITY_ATTACK_LOCK', moveLock);
       return;
     }
-    // v28（AISLG-78）：带 targetId = 截击移动目标（目标格内容无关，只核对目标与路线）
-    // v92（AISLG-224）：探索状态并入（每次用到迷雾都先维护）；盲打时校验被拒绝不报错，改为正常建行军
-    // 关闭迷雾时不碰探索状态（零影响）
-    if (getFogEnabled()) {
-      await ensureFogState(client, accountId, dbNow);
+    if (!fogDenied && cardUntil && (target.pvp || target.purpose === 'transfer' || target.purpose === 'transport' || target.purpose === 'assist' ||
+      (!targetId && tile?.owner_city_id && (tile.kind === 'city' || tile.kind === 'wilderness') &&
+       !(await client.query('SELECT 1 FROM cities WHERE id = $1 AND account_id = $2', [tile.owner_city_id, accountId])).rowCount))) {
+      await client.query('ROLLBACK');
+      respondError(ctx.registry, conn, op, seq, 'SELF_TRUCE_ACTIVE', {
+        until: cardUntil.toISOString(),
+        retryAfterSeconds: Math.max(1, Math.ceil((cardUntil.getTime() - dbNow.getTime()) / 1000)),
+      });
+      return;
     }
-    let fogDenied = false;
-    let target = targetId
-      ? await resolveIntercept(client, targetId, x, y, dbNow)
-      : await resolveMarchTarget(client, accountId, snap.cityId, tile, task, snap.levels.government, dbNow);
-    if (!target.purpose && !targetId && blindEligibleTask(task) && (await isUnknownTarget(client, accountId, x, y, dbNow))) {
-      // 盲打（迷雾中）：校验被拒绝不报错，照常建行军；不带 pvp（不发预警、不破保护），
-      // 并写 fog_denied：到达一律原路返回（Worker resolveArrival），不因目标此后变得可打而开战
+    if (fogDenied) {
+      // 盲打被拒也照常出发，不带 PvP 标记。到达时安全返程。
       target = { purpose: task };
-      fogDenied = true;
     }
     if (!target.purpose) {
       await client.query('ROLLBACK');
-      const cityState = await loadCityState(ctx.pool, accountId);
+      const cityState = marchTargetRejectNeedsCityState(target.reason)
+        ? await loadMarchErrorCity(client, accountId)
+        : null;
       // v22（AISLG-43）：掠夺冷却附 retryAfterSeconds（冷却截止 − 当前时刻，客户端睡满即重发）
       const cooldownLeft =
         target.reason === 'PLUNDER_COOLDOWN' && tile?.plundered_at
           ? {
               retryAfterSeconds: Math.max(
                 1,
-                Math.ceil((new Date(tile.plundered_at).getTime() + PLUNDER_COOLDOWN_MS - dbNow.getTime()) / 1000),
+                Math.ceil((new Date(tile.plundered_at).getTime() + plunderCooldownMs(tile.kind) - dbNow.getTime()) / 1000),
               ),
             }
           : undefined;
@@ -279,10 +308,10 @@ export async function handleMarch(
     // v36（AISLG-114）：随队武将校验（属于本账号、未重伤 / 欠饷 / 随行、未任城守）
     let marchHero: AccountHeroRow | null = null;
     if (heroId) {
-      const verdict = await checkHeroMarchable(client, accountId, heroId);
+      const verdict = await phase('hero_ms', () => checkHeroMarchable(client, accountId, heroId));
       if (!verdict.ok) {
         await client.query('ROLLBACK');
-        const cityState = await loadCityState(ctx.pool, accountId);
+        const cityState = await loadMarchErrorCity(client, accountId);
         respondError(ctx.registry, conn, op, seq, verdict.code, cityState ? { city: cityState } : undefined);
         return;
       }
@@ -293,7 +322,7 @@ export async function handleMarch(
       const want = troops[kind] ?? 0;
       if (want > (snap.army[kind] ?? 0)) {
         await client.query('ROLLBACK');
-        const cityState = await loadCityState(ctx.pool, accountId);
+        const cityState = await loadMarchErrorCity(client, accountId);
         respondError(ctx.registry, conn, op, seq, 'INSUFFICIENT_TROOPS', cityState ? { city: cityState } : undefined);
         return;
       }
@@ -307,7 +336,7 @@ export async function handleMarch(
           : null;
       if (verdict) {
         await client.query('ROLLBACK');
-        const cityState = await loadCityState(ctx.pool, accountId);
+        const cityState = await loadMarchErrorCity(client, accountId);
         respondError(ctx.registry, conn, op, seq, verdict, cityState ? { city: cityState } : undefined);
         return;
       }
@@ -317,21 +346,22 @@ export async function handleMarch(
         [snap.cityId, cargo.gold, cargo.wood, cargo.food, cargo.stone, cargo.iron],
       );
     }
-    for (const [kind, count] of Object.entries(troops)) {
-      if ((count ?? 0) > 0) {
-        await client.query(
-          `UPDATE city_army SET count = count - $3, updated_at = now()
-           WHERE city_id = $1 AND troop = $2`,
-          [snap.cityId, kind, count],
-        );
-        await client.query(`DELETE FROM city_army WHERE city_id = $1 AND troop = $2 AND count <= 0`, [snap.cityId, kind]);
-      }
+    const deductEntries = Object.entries(troops).filter(([, count]) => (count ?? 0) > 0) as Array<[string, number]>;
+    if (deductEntries.length > 0) {
+      await client.query(
+        `UPDATE city_army ca
+         SET count = ca.count - v.cnt, updated_at = now()
+         FROM unnest($2::text[], $3::int[]) AS v(troop, cnt)
+         WHERE ca.city_id = $1 AND ca.troop = v.troop`,
+        [snap.cityId, deductEntries.map(([kind]) => kind), deductEntries.map(([, count]) => count)],
+      );
+      await client.query(`DELETE FROM city_army WHERE city_id = $1 AND count <= 0`, [snap.cityId]);
     }
     // 行军时长按编队最慢兵种折算（v13：斥候 ×2、轻骑兵 ×1.5，其余基准）
     // v30（AISLG-83）：驿站只加速自己城池之间的调兵 / 运输（出发城驿站等级，每级 +10%）
     // v62（AISLG-166）：出发城为许昌时，自己城池之间的调兵 / 运输行军速度另 +20%（与驿站加算）
     const selfCityMarch = target.purpose === 'transfer' || target.purpose === 'transport';
-    const selfCityBonus = selfCityMarch ? stationPercent(snap.levels.post_station) + famousMarchPercent(snap.famousName) : 0;
+    const selfCityBonus = selfCityMarch ? stationPercent(snap.levels.post_station) + famousMarchPercent(snap.effectName) : 0;
     const decree = await loadActiveDecree(client, accountId);
     const decreeSpeed = decreeMarchSpeedPercent(decree?.kind ?? null, decree?.until ?? null, new Date());
     const travel = marchTravelSeconds(snap.x, snap.y, x, y, troops, marchingPercent(snap.techs) + selfCityBonus + decreeSpeed);
@@ -346,13 +376,14 @@ export async function handleMarch(
       ambushMs = arriveMs < target.interceptWindow.from ? arriveMs : null;
     }
     const ins = await client.query(
-      `INSERT INTO marches (account_id, from_city_id, x, y, troops, purpose, status, initiator, arrive_at, cargo, target_id, ambush_at, hero_id, fog_denied)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'marching', $7, $8, $9::jsonb, $10, $11, $12, $13)
+      `INSERT INTO marches (account_id, from_city_id, x, y, troops, purpose, status, initiator, arrive_at, cargo, target_id, ambush_at, hero_id, fog_denied, move_locked_pve)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'marching', $7, $8, $9::jsonb, $10, $11, $12, $13, $14)
        RETURNING *`,
       [
         accountId, snap.cityId, x, y, JSON.stringify(troops), target.purpose, role,
         new Date(engageMs).toISOString(), cargo ? JSON.stringify(cargo) : null, targetId,
         ambushMs !== null ? new Date(ambushMs).toISOString() : null, marchHero ? marchHero.id : null, fogDenied,
+        moveLock !== null && (target.purpose === 'plunder' || target.purpose === 'occupy'),
       ],
     );
     const march = ins.rows[0] as MarchRow;
@@ -378,10 +409,10 @@ export async function handleMarch(
     const warnings: Array<{ accountId: string; detail: Record<string, unknown> }> = [];
     if (target.pvp) {
       const targetCity = await client.query(
-        `SELECT a.username FROM cities c JOIN accounts a ON a.id = c.account_id WHERE c.id = $1`,
+        `SELECT a.username, c.name AS city_name FROM cities c JOIN accounts a ON a.id = c.account_id WHERE c.id = $1`,
         [target.pvp.targetCityId],
       );
-      const row = targetCity.rows[0] as { username: string } | undefined;
+      const row = targetCity.rows[0] as { username: string; city_name: string } | undefined;
       const namingRes = await client.query(
         `SELECT a.username, c.name AS city_name FROM cities c JOIN accounts a ON a.id = c.account_id WHERE c.id = $1`,
         [snap.cityId],
@@ -393,6 +424,7 @@ export async function handleMarch(
           {
             accountId: target.pvp.targetAccountId,
             cityId: target.pvp.targetCityId,
+            cityName: row.city_name,
             // 城池目标：x/y = 城池坐标；野地目标：x/y = 地块坐标 + 地形与等级
             x: march.x,
             y: march.y,
@@ -448,4 +480,5 @@ export async function handleMarch(
   } finally {
     client.release();
   }
+  });
 }

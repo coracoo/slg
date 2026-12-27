@@ -10,6 +10,7 @@ import type {
   InitiatorRole,
   RecruitView,
   Resources,
+  TroopKind,
 } from './protocol';
 import type { MarchView, TerritoryView } from './protocol-world';
 import type { DefenseStockView } from './protocol-defense';
@@ -51,6 +52,19 @@ export interface CancelBuildResponseData {
   build: BuildView;
 }
 
+/** GET_STATE（op 10）请求载荷（v150，AISLG-329 新增可选 cityOnly） */
+export interface GetStateRequestData {
+  /** 可选：要查询的城池 id（缺省 = 主城）；非本账号或格式非法返回 INVALID_PARAMS */
+  cityId?: string;
+  /** 可选（v149）：true 时只返回 city，跳过账号级公共查询与字段；缺省 / false = 完整响应 */
+  cityOnly?: boolean;
+}
+
+/** GET_STATE 单城模式（cityOnly=true）响应载荷：仅有 city，不返回账号级公共字段 */
+export interface GetStateCityOnlyResponseData {
+  city: CityView;
+}
+
 /** RENAME_CITY（op 25）请求载荷：为当前城池改名 */
 export interface RenameCityRequestData {
   /** 1..24 字符（去首尾空白后） */
@@ -89,12 +103,12 @@ export interface SetCapitalResponseData {
   formerCapitalId: string;
   /** ISO 8601；冷却期内再次设为主城返回 CAPITAL_SWAP_COOLDOWN */
   cooldownUntil: string;
-  /** 换完后的分城上限 = floor(新主城官府等级 ÷ 2) */
+  /** 换完后的分城上限（v143，AISLG-316 起取消上限：恒为 -1 = 无限） */
   branchLimit: number;
 }
 
 /** 设为主城被拒的错误码子集（GET_STATE 的 capitalSwap.blocked 按城给出，前端据此置灰） */
-export type CapitalSwapBlockCode = 'FAMOUS_CITY_NOT_CAPITAL' | 'CAPITAL_SWAP_DURABILITY_LOW' | 'BRANCH_LIMIT_EXCEEDED';
+export type CapitalSwapBlockCode = 'FIXED_CITY_NOT_CAPITAL' | 'FAMOUS_CITY_NOT_CAPITAL' | 'CAPITAL_SWAP_DURABILITY_LOW' | 'BRANCH_LIMIT_EXCEEDED';
 
 /** GET_STATE 响应的 capitalSwap（v82，AISLG-205）：设为主城的账号级状态与逐城不可设原因 */
 export interface CapitalSwapView {
@@ -303,6 +317,10 @@ export const EventType = {
   NEWBIE_PROTECTION_ENDED: 'newbie_protection_ended',
   /** v40：分城易主（AISLG-124；原主人 outcome=lost / 新主人 outcome=gained，detail 含城池、对方、坐标） */
   CITY_CONQUERED: 'city_conquered',
+  /** v162：固定城联盟转让完成（AISLG-343；原主人 outcome=sent / 接收方 outcome=received） */
+  CITY_TRANSFERRED: 'city_transferred',
+  /** v168：联盟资源捐助（AISLG-350；捐助方与受助方各一条，detail 含 requestId / donor / recipient / resource / amount / delivered / fee / rewardGold / role） */
+  ALLIANCE_HELP_DONATED: 'alliance_help_donated',
   /** v61（AISLG-165）：名下野地储量采空（detail = { x, y, terrain, level, at }；驻军仍在时改为按恢复速度采集） */
   WILDERNESS_DEPLETED: 'wilderness_depleted',
   /** v100（AISLG-240）：势力围攻分城预警（detail = { siegeId, faction, cityId, cityName, x, y, power, durability, 敌情（烽火台分档）, arriveAt }） */
@@ -424,8 +442,10 @@ export interface CityView {
   timeScale: number;
   /** 主城免战截止（v22 新增，AISLG-40 方案 A）：主城被 NPC 攻破后 2×袭击间隔内不再入袭击
    *  目标池（随 timeScale 缩放）；从未被攻破为 null。到期自动回到目标池，无事件。
-   *  v38（AISLG-122）起被玩家攻破 / 被抢后同样写入本字段（4 小时基准随缩放），玩家与 NPC 共用 */
+   *  v38（AISLG-122）起被玩家掠夺攻破后同样写入（4 小时基准随缩放）；v158 玩家占领攻破分城未易主时按官府分档 */
   truceUntil: string | null;
+  itemTruceUntil?: string | null;
+  itemTruceNextAt?: string | null;
   /** 新手保护截止（v38，AISLG-122，账号级）：注册后 3 天或任一城官府到 5 级先到为准；期内别人
    *  不能侦察 / 攻击他，他自己侦察 / 攻击其他玩家即失效（打野地 / NPC 不失效）。已出保为 null */
   newbieUntil: string | null;
@@ -438,6 +458,10 @@ export interface CityView {
   durability: number | null;
   /** 名城名（v24 AISLG-56）：占领名城得到的分城带名；普通城为 null */
   famousName: string | null;
+  /** 固定城编号（AISLG-337）：本城位于固定城坐标时有值；普通城为 null */
+  fixedCityId: number | null;
+  /** 本城军营可招募的专属兵种（AISLG-337）：由固定城编号映射（兼容存量旧名城），无专属兵为 null */
+  eliteTroop: TroopKind | null;
   /** 名城任期到期时刻（v111，AISLG-259，ISO 8601）：名城的分城才有值，到期该城重归无主；普通城为 null */
   famousExpiresAt: string | null;
   /** 该城的独占产量加成百分数（v24 AISLG-56：名城分城 +20%，已计入 production）；普通城为 0 */
@@ -469,8 +493,9 @@ export interface CityView {
   /** 下一次断粮哗变的时刻（v34）：已断粮（粮食 0 且净产量为负）时有值——到点本城城内驻军每兵种减 10%；否则 null */
   mutinyNextAt: string | null;
   /** 在外部队数与上限（v30，AISLG-80）：count = 本城行军中 + 返程中 + 驻守野地的部队数（不计城内驻军），
-   *  limit = 校场等级（未建按 1）；count ≥ limit 时新出征 / 侦察被拒（DEPLOY_LIMIT），已在外的部队不受影响。
-   *  v117（AISLG-269）：limit 改为生效上限 = max(1, min(校场等级, 官府等级))；
+   *  count ≥ limit 时新出征 / 侦察被拒（DEPLOY_LIMIT），已在外的部队不受影响。
+   *  v117（AISLG-269）：limit 改为按 min(校场等级, 官府等级) 计；
+   *  v130（AISLG-297）：limit 扩大 5 倍，即 max(1, min(校场等级, 官府等级)) × 5（未建按 5，满级 20 为 100）；
    *  paradeLevel = 校场实际等级，governmentCapped = 是否被官府压住（校场等级 > 官府等级） */
   deploy: { count: number; limit: number; paradeLevel: number; governmentCapped: boolean };
   /** 箭塔数值（v30，AISLG-82）：本城守城战中每回合固定伤害与射程；未建箭塔为 null */

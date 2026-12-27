@@ -40,6 +40,10 @@ export const Op = {
   GET_WORLD_MAP: 30,
   /** C→S 查询地块详情（data.x + data.y；v12，野地 / NPC 城池 / 城池） */
   GET_TILE: 31,
+  /** 同 GET_WORLD_MAP 视野的离散坐标批量查询（v137，AISLG-307） */
+  GET_TILES: 160,
+  /** C→S 查询账号内多城经营状态（v149，AISLG-328；可选 cityIds 1..100，缺省返回全部城） */
+  GET_CITIES_STATE: 161,
   /** C→S 从主城出征（data.x/y 目标 + data.troops 按兵种数量；v16 新增可选 data.task plunder/occupy，缺省 plunder；目标为本账号分城时为调兵） */
   MARCH: 32,
   /** C→S 撤回占领野地的驻军（data.x + data.y；v12，撤回即放弃占领） */
@@ -285,8 +289,42 @@ export const Op = {
   OAUTH_AUTH_START: 157,
   /** C→S Linux.do 微应用登录（v113，AISLG-261：握手阶段通过平台令牌验签后换取会话令牌。**仅玩家连接**，Agent 返回 AGENT_FORBIDDEN 且不进 agent-api 文档） */
   MAPP_LOGIN: 158,
-  /** C→S 使用道具（v126，AISLG-291：data.itemId，目前只支持 advisor_order 幕僚令——每张额外 Agent 连接 +1 条并统一延期 7 天，v127；玩家与 Agent 通用） */
+  /** C→S 使用道具（v126 AISLG-291；v127 AISLG-292；v158 AISLG-342；v163 AISLG-344：advisor_order 幕僚令本赛季有效、新赛季清空；truce_card 免战牌；v168 AISLG-349：trade_permit 通商令；玩家与 Agent 通用） */
   USE_ITEM: 159,
+  /** C→S 提前解除指定城池的道具免战 */
+  CANCEL_CITY_TRUCE: 162,
+  /** C→S 查询固定城联盟转让列表（v162，AISLG-343；待接收 / 已发出 / 历史，玩家与 Agent 通用） */
+  GET_CITY_TRANSFERS: 163,
+  /** C→S 发起固定城联盟转让申请（v162，AISLG-343；玩家与 Agent 通用） */
+  CITY_TRANSFER_CREATE: 164,
+  /** C→S 撤回固定城联盟转让申请（v162，AISLG-343；玩家与 Agent 通用，仅发起方） */
+  CITY_TRANSFER_CANCEL: 165,
+  /** C→S 确认或拒绝固定城联盟转让申请（v162，AISLG-343；玩家与 Agent 通用，仅接收方） */
+  CITY_TRANSFER_RESPOND: 166,
+  /** C→S 查询本联盟进行中的集结（v167，AISLG-348；玩家与 Agent 通用） */
+  GET_ALLIANCE_RALLIES: 167,
+  /** C→S 发起联盟集结（v167，AISLG-348；仅盟主/副盟主） */
+  ALLIANCE_RALLY_CREATE: 168,
+  /** C→S 加入待命集结并原地锁兵（v167，AISLG-348） */
+  ALLIANCE_RALLY_JOIN: 169,
+  /** C→S 退出待命集结（v167，AISLG-348） */
+  ALLIANCE_RALLY_LEAVE: 170,
+  /** C→S 踢出待命集结成员（v167，AISLG-348；仅盟主/副盟主） */
+  ALLIANCE_RALLY_KICK: 171,
+  /** C→S 解散待命集结（v167，AISLG-348；仅盟主/副盟主） */
+  ALLIANCE_RALLY_DISBAND: 172,
+  /** C→S 确认发起联盟集结总攻（v167，AISLG-348；仅盟主/副盟主） */
+  ALLIANCE_RALLY_LAUNCH: 173,
+  /** C→S 整体撤回行军中的联盟集结（v167，AISLG-348；仅盟主/副盟主） */
+  ALLIANCE_RALLY_RECALL: 174,
+  /** C→S 查询联盟资源求助列表、额度与近期互助记录（v168，AISLG-350；玩家与 Agent 通用） */
+  GET_ALLIANCE_HELPS: 175,
+  /** C→S 发起联盟资源求助（v168，AISLG-350；玩家与 Agent 通用） */
+  ALLIANCE_HELP_REQUEST: 176,
+  /** C→S 取消己方未募满的联盟资源求助（v168，AISLG-350；玩家与 Agent 通用） */
+  ALLIANCE_HELP_CANCEL: 177,
+  /** C→S 捐助盟友资源求助（v168，AISLG-350；玩家与 Agent 通用） */
+  ALLIANCE_HELP_DONATE: 178,
   /** C→S 公告列表（v60，AISLG-162：生效中公告，或 history=true 的往期；玩家与 Agent 通用） */
   GET_ANNOUNCEMENTS: 96,
   /** C→S 公告正文（v60，AISLG-162：可见的公告，含往期；玩家与 Agent 通用） */
@@ -365,6 +403,12 @@ export const Op = {
   PUSH_FACTION_SIEGE: 2030,
   /** v101（AISLG-241）：老巢战况（有人进攻 / 恢复 1 营 / 势力灭亡），全服广播 */
   PUSH_FACTION_LAIR: 2031,
+  /** S→C 推送：固定城联盟转让状态变更（v162，AISLG-343；推给发起方与接收方） */
+  PUSH_CITY_TRANSFER: 2032,
+  /** S→C 推送：联盟集结状态变化（v167，AISLG-348；推给本联盟全部在线成员含 Agent） */
+  PUSH_ALLIANCE_RALLY: 2033,
+  /** S→C 推送：联盟资源求助状态变化（v168，AISLG-350；推给本联盟全部在线成员含 Agent） */
+  PUSH_ALLIANCE_HELP: 2034,
 } as const;
 
 export type Op = (typeof Op)[keyof typeof Op];
@@ -442,7 +486,7 @@ export const ErrorCode = {
   INSUFFICIENT_GARRISON: 'INSUFFICIENT_GARRISON',
   /** 行军不存在、不属于本账号、不在行军中或已是返程，无法撤回（v13） */
   MARCH_NOT_RECALLABLE: 'MARCH_NOT_RECALLABLE',
-  /** 目标地块处于 24 小时掠夺冷却中（v16：成功掠夺过，在途到达仍战斗但资源为零） */
+  /** 目标地块处于掠夺冷却中（野地 18 小时 / NPC 城 24 小时）（v16：成功掠夺过，在途到达仍战斗但资源为零） */
   PLUNDER_COOLDOWN: 'PLUNDER_COOLDOWN',
   /** 该任务类型不适用于此目标（v16：NPC 城池仅支持掠夺 task='plunder'） */
   TASK_INVALID_FOR_TARGET: 'TASK_INVALID_FOR_TARGET',
@@ -452,7 +496,9 @@ export const ErrorCode = {
   TERRITORY_LIMIT: 'TERRITORY_LIMIT',
   /** 占领 NPC 城需要主城官府 ≥ 3 级（v24，AISLG-58） */
   GOVERNMENT_TOO_LOW: 'GOVERNMENT_TOO_LOW',
-  /** 分城数已达上限 = floor(主城官府等级 ÷ 2)（v24，AISLG-58；v57 由 ÷3 放宽；到达结算同样复核） */
+  /** 普通随机 NPC 城不能再转分城（v143，AISLG-316）：只能掠夺，固定城与旧名城仍可占领 */
+  NPC_CITY_NOT_OCCUPIABLE: 'NPC_CITY_NOT_OCCUPIABLE',
+  /** 分城数已达上限（v24，AISLG-58；v57 由 ÷3 放宽；v143 AISLG-316 起取消上限，保留错误码仅作兼容，不再返回） */
   BRANCH_LIMIT: 'BRANCH_LIMIT',
   /** 目标 NPC 城等级高于出发城的官府等级（v24，AISLG-58） */
   TARGET_LEVEL_TOO_HIGH: 'TARGET_LEVEL_TOO_HIGH',
@@ -474,6 +520,8 @@ export const ErrorCode = {
   ARMY_OUTSIDE: 'ARMY_OUTSIDE',
   /** 放弃分城被拒：名下野地里仍有驻军，需先召回（v57，AISLG-153） */
   WILDERNESS_GARRISONED: 'WILDERNESS_GARRISONED',
+  /** 设为主城被拒：固定城不能设为主城（v143，AISLG-316；固定城坐标 / 名称固定，必须保持可被占领） */
+  FIXED_CITY_NOT_CAPITAL: 'FIXED_CITY_NOT_CAPITAL',
   /** 设为主城被拒：名城不能设为主城（v82，AISLG-205；名城永远可被占领，不能当主城） */
   FAMOUS_CITY_NOT_CAPITAL: 'FAMOUS_CITY_NOT_CAPITAL',
   /** 设为主城被拒：本账号上次设为主城后的 24 小时冷却未结束（v82；响应附 retryAfterSeconds） */
@@ -482,8 +530,10 @@ export const ErrorCode = {
   CAPITAL_SWAP_UNDER_ATTACK: 'CAPITAL_SWAP_UNDER_ATTACK',
   /** 设为主城被拒：目标分城城防值未满 100（v82，AISLG-205） */
   CAPITAL_SWAP_DURABILITY_LOW: 'CAPITAL_SWAP_DURABILITY_LOW',
-  /** 设为主城被拒：换完后分城数超过新主城官府等级 ÷ 2 的上限（v82；响应附 limit 与 branchCount） */
+  /** 设为主城被拒：换完后分城数超过新主城官府等级 ÷ 2 的上限（v82；v143 AISLG-316 起取消上限，保留错误码仅作兼容，不再返回） */
   BRANCH_LIMIT_EXCEEDED: 'BRANCH_LIMIT_EXCEEDED',
+  /** 固定城不能改名（v143，AISLG-316）：保留历史名称与编号 */
+  FIXED_CITY_RENAME: 'FIXED_CITY_RENAME',
   /** 运输货物总量超过所派编队的负重（v26，AISLG-79） */
   CARGO_OVER_CAPACITY: 'CARGO_OVER_CAPACITY',
   /** 该科技已满级（v27，AISLG-77） */
@@ -494,8 +544,8 @@ export const ErrorCode = {
   ACADEMY_TOO_LOW: 'ACADEMY_TOO_LOW',
   /** 没有可取消的研究，或研究不属于本账号 / 已结束（v27，AISLG-77） */
   RESEARCH_NOT_CANCELLABLE: 'RESEARCH_NOT_CANCELLABLE',
-  /** 本城同时在外的部队数已达校场等级上限（v30，AISLG-80；未建校场按 1，计入行军 / 返程 / 驻守野地，不计城内驻军；
-   *  v117 AISLG-269 起上限 = max(1, min(校场等级, 官府等级))） */
+  /** 本城同时在外的部队数已达校场等级上限（v30，AISLG-80；计入行军 / 返程 / 驻守野地，不计城内驻军；
+   *  v117 AISLG-269 起取 min(校场等级, 官府等级)；v130 AISLG-297 起上限 = max(1, min(校场等级, 官府等级)) × 5，未建保底 5） */
   DEPLOY_LIMIT: 'DEPLOY_LIMIT',
   /** 截击的移动目标不存在 / 已被击败 / 已过时消失（v28，AISLG-78；到达时目标已消失按「目标消失」战报处理，不报错） */
   MOVING_TARGET_GONE: 'MOVING_TARGET_GONE',
@@ -548,11 +598,52 @@ export const ErrorCode = {
   SELF_TRUCE_ACTIVE: 'SELF_TRUCE_ACTIVE',
   /** 主动免战已在生效中（v38，AISLG-122；TRUCE 重复开启），响应附 until */
   TRUCE_ALREADY_ACTIVE: 'TRUCE_ALREADY_ACTIVE',
+  ITEM_TRUCE_ACTIVE: 'ITEM_TRUCE_ACTIVE',
+  ITEM_TRUCE_COOLDOWN: 'ITEM_TRUCE_COOLDOWN',
+  ITEM_TRUCE_INCOMING: 'ITEM_TRUCE_INCOMING',
+  ITEM_TRUCE_DURABILITY: 'ITEM_TRUCE_DURABILITY',
+  ITEM_TRUCE_NOT_ACTIVE: 'ITEM_TRUCE_NOT_ACTIVE',
+  /** 固定城联盟转让错误码（v162，AISLG-343） */
+  TRANSFER_NOT_FIXED_CITY: 'TRANSFER_NOT_FIXED_CITY',
+  TRANSFER_NOT_SAME_ALLIANCE: 'TRANSFER_NOT_SAME_ALLIANCE',
+  TRANSFER_ALLY_TOO_SHORT: 'TRANSFER_ALLY_TOO_SHORT',
+  TRANSFER_COOLDOWN: 'TRANSFER_COOLDOWN',
+  TRANSFER_EXISTS: 'TRANSFER_EXISTS',
+  TRANSFER_NOT_FOUND: 'TRANSFER_NOT_FOUND',
+  TRANSFER_EXPIRED: 'TRANSFER_EXPIRED',
+  TRANSFER_TARGET_GOV_LOW: 'TRANSFER_TARGET_GOV_LOW',
+  TRANSFER_DURABILITY_LOW: 'TRANSFER_DURABILITY_LOW',
+  TRANSFER_UNDER_ATTACK: 'TRANSFER_UNDER_ATTACK',
+  TRANSFER_IN_TRUCE: 'TRANSFER_IN_TRUCE',
+  TRANSFER_FORBIDDEN: 'TRANSFER_FORBIDDEN',
+  /** 联盟集结错误码（v167，AISLG-348） */
+  RALLY_NOT_FOUND: 'RALLY_NOT_FOUND',
+  RALLY_LIMIT: 'RALLY_LIMIT',
+  RALLY_FULL: 'RALLY_FULL',
+  RALLY_ALREADY_JOINED: 'RALLY_ALREADY_JOINED',
+  RALLY_NOT_JOINED: 'RALLY_NOT_JOINED',
+  RALLY_INVALID_STATUS: 'RALLY_INVALID_STATUS',
+  RALLY_EMPTY: 'RALLY_EMPTY',
+  RALLY_NO_ARRIVED_MEMBERS: 'RALLY_NO_ARRIVED_MEMBERS',
+  RALLY_TARGET_INVALID: 'RALLY_TARGET_INVALID',
+  RALLY_FORBIDDEN: 'RALLY_FORBIDDEN',
+  /** 联盟资源求助与捐助错误码（v168，AISLG-350） */
+  HELP_NOT_FOUND: 'HELP_NOT_FOUND',
+  HELP_REQUEST_EXISTS: 'HELP_REQUEST_EXISTS',
+  HELP_COOLDOWN: 'HELP_COOLDOWN',
+  HELP_DAILY_LIMIT: 'HELP_DAILY_LIMIT',
+  HELP_SINGLE_LIMIT: 'HELP_SINGLE_LIMIT',
+  HELP_EXPIRED: 'HELP_EXPIRED',
+  HELP_INVALID_STATUS: 'HELP_INVALID_STATUS',
+  HELP_SELF_DONATE: 'HELP_SELF_DONATE',
+  HELP_GOVERNMENT_TOO_LOW: 'HELP_GOVERNMENT_TOO_LOW',
+  HELP_JOIN_TIME_TOO_SHORT: 'HELP_JOIN_TIME_TOO_SHORT',
+  HELP_AMOUNT_EXCEEDS_REMAINING: 'HELP_AMOUNT_EXCEEDS_REMAINING',
   /** 本周主动免战已用过（v38，AISLG-122；每周一次），响应附 nextAvailableAt 与 retryAfterSeconds */
   TRUCE_WEEKLY_USED: 'TRUCE_WEEKLY_USED',
   /** 没有生效中的主动免战可解除（v71，AISLG-190） */
   TRUCE_NOT_ACTIVE: 'TRUCE_NOT_ACTIVE',
-  /** 城池处于被动免战（被攻破 / 被抢后 4 小时）中，不能主动解除（v71，AISLG-190；响应附 until 与 retryAfterSeconds） */
+  /** 城池处于被动免战（城池被攻破后的城级保护）中，不能主动解除（v71，AISLG-190；响应附 until 与 retryAfterSeconds） */
   PASSIVE_TRUCE_NOT_CANCELLABLE: 'PASSIVE_TRUCE_NOT_CANCELLABLE',
   /** 该野地刚换主人，处于保护期（v39，AISLG-123：被抢占后 1 小时基准随缩放，期间玩家与 NPC 都不能再抢），
    *  响应附 until 与 retryAfterSeconds */
@@ -790,8 +881,14 @@ export const ErrorCode = {
   ITEM_PRICE_CHANGED: 'ITEM_PRICE_CHANGED',
   /** 该道具不能直接使用（v126，AISLG-291：USE_ITEM 只支持 advisor_order） */
   ITEM_NOT_USABLE: 'ITEM_NOT_USABLE',
-  /** 幕僚令已满额且到期时刻已到 28 天上限（v126，AISLG-291；v127 改义）：不消耗、不改动（附 maxDays / remainSeconds / agentSlotUntil / agentSlotCount） */
+  /** 幕僚令额外连接数已满（总数上限 10 条）或无进行中赛季 / 赛季已结束（v126 AISLG-291；v163 AISLG-344 改义）：不消耗、不改动（附 reason / seasonEndsAt / remainSeconds / agentSlotUntil / agentSlotCount / agentConnLimit） */
   ADVISOR_ORDER_MAX_DURATION: 'ADVISOR_ORDER_MAX_DURATION',
+  /** 本赛季通商令已生效，不可叠加（v168，AISLG-349）：不消耗、不改动 */
+  TRADE_PERMIT_ACTIVE: 'TRADE_PERMIT_ACTIVE',
+  /** 当前无进行中赛季或本赛季已结束，无法使用通商令（v168，AISLG-349）：不消耗、不改动 */
+  TRADE_PERMIT_NO_SEASON: 'TRADE_PERMIT_NO_SEASON',
+  /** 迁城：固定城不能迁（v143，AISLG-316）：固定城保留历史名称与编号，坐标不可移动 */
+  MOVE_CITY_FIXED: 'MOVE_CITY_FIXED',
   /** 迁城：名城不能迁（v91，AISLG-220） */
   MOVE_CITY_FAMOUS: 'MOVE_CITY_FAMOUS',
   /** 迁城：本城有军队在外（出征 / 返程 / 运输 / 调兵行军，或派去别人城里的协防）（v91；附 count） */
@@ -808,7 +905,7 @@ export const ErrorCode = {
   MOVE_CITY_TOO_CLOSE: 'MOVE_CITY_TOO_CLOSE',
   /** 迁城：随机选址时世界已无可用空野地（v91） */
   MOVE_CITY_NO_SPACE: 'MOVE_CITY_NO_SPACE',
-  /** 迁城后出征受限：指定坐标迁城后 12 小时内，这座城不能掠夺 / 占领 / 侦察 / 派协防（v91；附 retryAfterSeconds；由 MARCH / SCOUT 等出征入口返回） */
+  /** 指定坐标迁城后，玩家目标、受限特殊目标及协防 / 战场入场受限（v142；附 retryAfterSeconds、moveLockUntil） */
   MOVE_CITY_ATTACK_LOCK: 'MOVE_CITY_ATTACK_LOCK',
   /** v92（AISLG-224）：查询未探索的地块（迷雾未开放该格；GET_TILE 用） */
   TILE_UNEXPLORED: 'TILE_UNEXPLORED',
@@ -902,6 +999,7 @@ export interface ErrorBody {
 
 /** 服务端响应帧：op 与请求一致 */
 export interface ResponseFrame {
+  rateLimit?: import('./rate-limit-config').RateLimitInfo;
   op: number;
   seq?: number;
   ok: boolean;
@@ -967,6 +1065,8 @@ export interface GetEventsRequestData {
   beforeId?: number;
   /** 与 beforeId 二选一：增量游标，返回 id 大于它的旧→新事件 */
   sinceId?: number;
+  /** 可选（v166 AISLG-347）：服务端排除指定登录类型发起的事件（如 'agent'，保留系统事件 initiator=null 与玩家事件） */
+  excludeInitiator?: InitiatorRole;
 }
 
 export interface GetAgentInfoResponseData {
@@ -1154,6 +1254,8 @@ export {
   isLeaderboardKind,
 } from './protocol-server';
 export type {
+  GetStateRequestData,
+  GetStateCityOnlyResponseData,
   BuildRequestData,
   UpgradeRequestData,
   BuildResponseData,
@@ -1530,6 +1632,13 @@ export type {
   MoveCityOldTile,
   CityMovedPushMeta,
 } from './protocol-move-city';
+// 多城经营状态批量查询（v149，AISLG-328）：GET_CITIES_STATE（op 161）
+export type {
+  GetCitiesStateRequestData,
+  CitiesStateAccountView,
+  CityOperatingStateView,
+  GetCitiesStateResponseData,
+} from './protocol-cities-state';
 // 五方势力（v99，AISLG-239）：势力标识、地块上的势力归属与 GET_FACTIONS 响应
 export { FACTION_KEYS, isFactionKey } from './protocol-faction';
 export type {
@@ -1541,3 +1650,50 @@ export type {
   FactionSiegePushData,
   FactionSiegePushReason,
 } from './protocol-faction';
+// 固定城联盟转让（v162，AISLG-343）
+export {
+  CITY_TRANSFER_STATUSES,
+  CITY_TRANSFER_TTL_MS,
+  CITY_TRANSFER_COOLDOWN_MS,
+  CITY_TRANSFER_ALLY_MIN_MS,
+  CITY_TRANSFER_HISTORY_LIMIT,
+} from './protocol-city-transfer';
+export type {
+  CityTransferStatus,
+  CityTransferView,
+  GetCityTransfersResponseData,
+  CityTransferCreateRequestData,
+  CityTransferCancelRequestData,
+  CityTransferRespondRequestData,
+  CityTransferPushReason,
+  PushCityTransferData,
+} from './protocol-city-transfer';
+// 联盟资源求助与捐助（v168，AISLG-350）
+export {
+  HELP_RESOURCES,
+  HELP_MIN_AMOUNT,
+  HELP_FEE_PERCENT,
+  HELP_COOLDOWN_MS,
+  HELP_TTL_MS,
+  HELP_DONATE_MIN_GOVERNMENT,
+  HELP_DONATE_MIN_JOIN_MS,
+  HELP_FIRST_DONATE_REWARD_GOLD,
+  HELP_TIER_LIMITS,
+  HELP_STATUSES,
+  HELP_CLOSE_REASONS,
+  HELP_PUSH_REASONS,
+} from './protocol-alliance-help';
+export type {
+  HelpResource,
+  HelpTierBase,
+  HelpStatus,
+  HelpCloseReason,
+  HelpPushReason,
+  AllianceHelpRequestView,
+  AllianceHelpDonationView,
+  AllianceHelpQuotaView,
+  AllianceHelpDonateEligibilityView,
+  AllianceHelpStatsView,
+  GetAllianceHelpsResponseData,
+  PushAllianceHelpData,
+} from './protocol-alliance-help';

@@ -47,16 +47,23 @@ export const RESET_TABLES: readonly string[] = [
   'tile_army',
   'native_garrison_state',
   'famous_cities',
+  // 固定城池（v143，AISLG-316）：只记录本季刷出的 50 座固定城，换季清空后按静态配置重新落位
+  //（见 common/src/fixed-cities-db.ts）；城池名单与坐标在 common/src/fixed-cities.ts，跨季不变
+  'fixed_cities',
+  'fixed_city_skips',
   'npc_attacks',
   'moving_targets',
   'yt_events',
   'yt_camps',
   'yt_contrib',
   'city_discards',
+  // 战功榜每日计数（v135，AISLG-302）：攻方 × 守方 × 日的计分次数，随赛季清空（账号的 pvp_merit 在换季时单独清零）
+  'pvp_merit_daily',
   // 名城任期到期封禁（v111，AISLG-259）：封禁随赛季清空——上一季到期失去的名城，新季可以直接占回
   'famous_expiry_bans',
   // 账号级游戏态
   'cities',
+  'city_transfers',
   'capital_swaps',
   'city_buildings',
   'city_army',
@@ -105,6 +112,12 @@ export const RESET_TABLES: readonly string[] = [
   'alliance_friend_invites',
   // 联盟地图标记（v69，AISLG-184）：换季清空
   'alliance_marks',
+  // 联盟集结（v167，AISLG-348）：换季清空
+  'alliance_rallies',
+  'alliance_rally_members',
+  // 联盟资源求助与捐助（v168，AISLG-350）：换季清空
+  'alliance_help_requests',
+  'alliance_help_donations',
   // 联盟榜快照（v70，AISLG-185）：与 leaderboard_snapshots 同理，换季清空（换季前已存档前三）
   'alliance_leaderboard_snapshots',
   // 剧本战场（v75，AISLG-198）：战场、报名 / 队伍 / 据点 / 军功与商店额度都随赛季清空

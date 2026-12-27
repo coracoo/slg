@@ -6,7 +6,7 @@
 // （评审记录 docs/battle-calibration.md）；调整需重跑校准并更新记录。
 
 import { TROOP_KINDS, type ArmyCounts, type TroopKind } from './protocol';
-import { wallBasePercent } from './rules';
+import { WALL_HIGH_FROM_LEVEL, WALL_TOP_FROM_LEVEL, wallBasePercent } from './rules';
 import { simulateBattle, type BattleOptions, type BattleResult, type CombatTechBonus } from './battle-engine';
 import { scaleCrushLosses } from './battle-crush';
 
@@ -28,15 +28,15 @@ export const TROOP_POWER: Record<TroopKind, number> = {
   supply_wagon: 1,
   ballista: 8,
   siege_ram: 3,
-  // v64 名城专属兵种（AISLG-168，占位，属性倍率调整后未重评参考战力）
-  yulin_guard: 7,
-  danyang_soldier: 7,
-  baimao_soldier: 5,
-  huwei_guard: 5,
-  zhuge_crossbow: 7,
-  xiandeng_warrior: 7,
-  hubao_cavalry: 10,
-  xiliang_cavalry: 10,
+  // 固定城专属兵种（v64 AISLG-168；AISLG-337 按同人口实战表现校准参考战力）
+  yulin_guard: 10,
+  danyang_soldier: 10,
+  baimao_soldier: 8,
+  huwei_guard: 8,
+  zhuge_crossbow: 10,
+  xiandeng_warrior: 10,
+  hubao_cavalry: 15,
+  xiliang_cavalry: 16,
 };
 
 /** 编队参考战力 = Σ 数量 × 单兵参考战力（未知兵种按 0 计） */
@@ -151,11 +151,16 @@ export function cityRaidLevel(garrisonPower: number, governmentLevel: number): n
   return Math.max(1, Math.min(gov, Math.max(lower, byPower)));
 }
 
-/** 城墙守城减伤（百分数）= wallBasePercent（rules.ts：前 10 级每级 +5、11~20 级每级 +2，v31）
- *  + extraPercent（v27 城防科技，仅玩家主城守城传入，NPC 城墙不传）；
- *  只对城墙位的守方兵堆生效（攻城守军出城迎击即失去，见 battle-engine） */
+/** 基准城墙减伤（百分数），由墙等级以及调用方提供的科技、名城加成组成。
+ *  只对城墙位的守方兵堆生效（攻城守军出城迎击即失去，见 battle-engine）。 */
 export function wallDefensePercent(wallLevel: number, extraPercent = 0): number {
   return wallBasePercent(wallLevel) + Math.max(0, extraPercent);
+}
+
+/** 玩家攻玩家城：11~20 级每级少 0.5 个百分点，20 级及以上累计少 5；科技、名城加成照常叠加。 */
+export function pvpWallDefensePercent(wallLevel: number, extraPercent = 0): number {
+  const affectedLevels = Math.max(0, Math.min(Math.floor(wallLevel), WALL_TOP_FROM_LEVEL) - WALL_HIGH_FROM_LEVEL);
+  return wallDefensePercent(wallLevel, extraPercent) - affectedLevels * 0.5;
 }
 
 export interface ResolveBattleOptions extends BattleOptions {

@@ -1,7 +1,7 @@
 // 世界地块面板的展示辅助（从 WorldDetailPanel 拆出以控制单文件行数）：
 // 驻军行、行军标签 / 剩余秒、掠夺冷却剩余的人读拼装，不含状态与请求逻辑。
 
-import { PLUNDER_COOLDOWN_HOURS, TROOP_KINDS, type MarchView, type TroopKind } from '../api/protocol';
+import { WILDERNESS_PLUNDER_COOLDOWN_HOURS, NPC_CITY_PLUNDER_COOLDOWN_HOURS, TROOP_KINDS, type MarchView, type TroopKind, type TileKind } from '../api/protocol';
 import { getCopy } from '../i18n/bundle';
 
 /** 非零驻军行（详情与 NPC 情报共用） */
@@ -54,7 +54,7 @@ export function marchLabel(march: MarchView, now: number = Date.now()): string {
 /** 掠夺冷却剩余（v16；v20 起窗口随全局时间缩放 ÷ timeScale，与 CityView 同步下发）：人读剩余时长；否则 null */
 /** 对方城池 / 野地保护状态的剩余文本（v38 / v39）：任一截止未到即返回对应提示 */
 export function protectionLeftText(
-  protection: { newbieUntil: string | null; truceUntil: string | null; shieldUntil: string | null; ownerChangedUntil?: string | null } | null,
+  protection: { newbieUntil: string | null; truceUntil: string | null; shieldUntil: string | null; itemTruceUntil?: string | null; ownerChangedUntil?: string | null } | null,
   now: number,
 ): string | null {
   if (!protection) {
@@ -82,6 +82,10 @@ export function protectionLeftText(
   if (shield) {
     return COPY.worldMap.protectionShield(shield);
   }
+  const itemTruce = format(protection.itemTruceUntil ?? null);
+  if (itemTruce) {
+    return COPY.worldMap.protectionItemTruce(itemTruce);
+  }
   const truce = format(protection.truceUntil);
   if (truce) {
     return COPY.worldMap.protectionTruce(truce);
@@ -93,7 +97,7 @@ export function protectionLeftText(
   return null;
 }
 
-export function plunderCooldownLeft(plunderedAt: string | null, now: number, timeScale: number): string | null {
+export function plunderCooldownLeft(plunderedAt: string | null, now: number, timeScale: number, kind: TileKind): string | null {
   if (!plunderedAt) {
     return null;
   }
@@ -101,7 +105,8 @@ export function plunderCooldownLeft(plunderedAt: string | null, now: number, tim
   if (!Number.isFinite(ts)) {
     return null;
   }
-  const cooldownMs = (PLUNDER_COOLDOWN_HOURS * 60 * 60 * 1000) / Math.max(1, timeScale);
+  const cooldownHours = kind === 'wilderness' ? WILDERNESS_PLUNDER_COOLDOWN_HOURS : NPC_CITY_PLUNDER_COOLDOWN_HOURS;
+  const cooldownMs = Math.max(1000, Math.floor(cooldownHours * 60 * 60 * 1000 / Math.max(1, timeScale)));
   const remainingMs = ts + cooldownMs - now;
   if (remainingMs <= 0) {
     return null;

@@ -69,10 +69,11 @@ export const EXTRA_STATE_EN = {
       `Seized ${pos} (the wilderness of ${owner}): the tile is now yours${survivors ? `, ${survivors} survivors garrisoning it` : ''}`,
     occupiedBranch: (pos: string, survivors: string) =>
       `Won the battle at ${pos} and occupied it as a branch city${survivors ? `, ${survivors} survivors garrisoned inside` : ''}`,
-    wonNotOccupiedBranchFull: (pos: string, survivors: string) =>
-      `Won the battle at ${pos}, but it was not occupied because the Branch City slots are full; surviving troops are returning${survivors ? ` (${survivors})` : ''}`,
     wonNotOccupied: (pos: string, reason: string, survivors: string) =>
       `Won the battle at ${pos} but did not occupy it (${reason}); surviving troops are returning${survivors ? ` (${survivors})` : ''}`,
+    conquestHitWon: (pos: string, defense: string, damage: string, ramTail: string, lootTail: string, survivors: string) =>
+      `Breached defense at ${pos} (${defense}, −${damage} per hit${ramTail})${lootTail}; surviving troops are returning${survivors ? ` (${survivors})` : ''}`,
+    conquestLootTail: (loot: string) => `, partial plunder ${loot}`,
     wonLoot: (pos: string, loot: string, survivors: string) =>
       `Won the battle at ${pos}: loot ${loot}${survivors ? `, ${survivors} survivors` : ''}`,
     pvpCityWhere: (pos: string, owner: string) => `${pos} (the city of ${owner})`,
@@ -127,11 +128,12 @@ export const EXTRA_STATE_EN = {
       `${who} broke through your branch city ${pos} — its defense hit zero and the city changed hands (${defense})`,
     pvpTruceUntil: (clock: string) => `, the city is in truce until ${clock}`,
     pvpRamBonus: (ram: number) => `, rams +${ram}`,
-    pvpConquestHit: (who: string, defense: string, damage: string, ramTail: string, truce: string) =>
-      `${who} breached your city defense (${defense}, −${damage} per hit${ramTail})${truce}`,
+    pvpLossTail: (losses: string) => `, our losses: ${losses}`,
+    pvpConquestHit: (who: string, pos: string, defense: string, damage: string, ramTail: string, truce: string, lootTail = '', lossTail = '') =>
+      `${who} breached your city ${pos} (${defense}, −${damage} per hit${ramTail})${lossTail}${lootTail}${truce}`,
     pvpTrucePeriodUntil: (clock: string) => `, the city entered a truce until ${clock}`,
-    pvpLooted: (who: string, pos: string, loot: string, truce: string) =>
-      `${who} broke into your city ${pos} and looted ${loot}${truce}`,
+    pvpLooted: (who: string, pos: string, loot: string, truce: string, lossTail = '') =>
+      `${who} broke into your city ${pos}${lossTail} and looted ${loot}${truce}`,
     pvpNoLoot: 'nothing',
     branchFallback: 'branch city',
     conquestLost: (cityName: string, pos: string, by: string) =>
@@ -163,7 +165,6 @@ export const EXTRA_STATE_EN = {
   denial: {
     TERRITORY_LIMIT: 'Government occupation limit reached',
     GOVERNMENT_TOO_LOW: 'Main city government below level 3',
-    BRANCH_LIMIT: 'Branch City slots are full',
     TARGET_LEVEL_TOO_HIGH: 'Target city level is higher than the origin city government level',
   } as Record<string, string>,
   errorText: {
@@ -172,6 +173,13 @@ export const EXTRA_STATE_EN = {
       'That player is under newbie protection (first 3 days after signup or before government level 8) and cannot be scouted / attacked; wait for the protection to end',
     targetInTruce: 'That player is in a truce (after being attacked or voluntary) and cannot be attacked for now',
     selfTruceActive: 'Your voluntary truce is active: you cannot attack players (wilderness / NPC targets are unaffected)',
+    itemTruceActive: 'A truce (passive, voluntary, or truce card) is already active.',
+    itemTruceCooldown: 'City Truce Card is on its account-wide cooldown (24h baseline, scaled).',
+    itemTruceIncoming: 'Cannot use a City Truce Card while another player has an attack or scout marching on that city.',
+    itemTruceDurability: 'A branch city must be at full 100 durability to use a City Truce Card.',
+    itemTruceNotActive: 'That city has no active City Truce Card to end.',
+    tradePermitActive: 'Trade Permit is already active this season and cannot be stacked.',
+    tradePermitNoSeason: 'No active season or the current season has ended; cannot use Trade Permit.',
     tileProtected:
       'That wilderness just changed hands and is under protection (about 1 hour baseline, scaled by game speed); it cannot be seized yet',
     allyNotAttackable: 'Allies cannot be attacked: members of the same alliance cannot raid, seize wilderness, occupy cities or scout each other',

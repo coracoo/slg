@@ -7,12 +7,15 @@ import { INITIAL_POPULATION, INITIAL_RESOURCES } from '../../common/src/rules';
 import { insertInitialBuildings } from '../../common/src/main-city';
 import { newbieUntilFrom } from '../../common/src/protection';
 import { lockArena } from '../../common/src/arena-db';
+import { cleanupRalliesForAccountReset } from '../../common/src/alliance-rally-db';
 import { readString, respondError, respondOk } from './frames';
 import type { HandlerContext } from './handlers';
 import type { ConnInfo } from './connections';
 import { loadCityState, lockCitySnapshot } from './views';
 import { CITY_NAME_MAX } from './handlers-city';
 import { destroyFacilitiesOfCity } from '../../common/src/facility-db';
+import { loadFixedCityByCityId } from '../../common/src/fixed-city-db';
+import { loadOwnedFixedCities, restoreFixedCityNpc } from '../../common/src/fixed-city-db';
 
 /** 昵称长度上限（v52）：与 LOGIN 密码分支的用户名同限（1..32）——昵称就是账号 username */
 export const NICKNAME_MAX = 32;
@@ -133,6 +136,12 @@ export async function handleRenameCity(
       respondError(ctx.registry, conn, op, seq, 'INTERNAL');
       return;
     }
+    // v143（AISLG-316）：固定城保留历史名称与编号，不能改名
+    if (await loadFixedCityByCityId(client, snap.cityId)) {
+      await client.query('ROLLBACK');
+      respondError(ctx.registry, conn, op, seq, 'FIXED_CITY_RENAME');
+      return;
+    }
     await client.query(`UPDATE cities SET name = $2 WHERE id = $1`, [snap.cityId, name]);
     await insertEvent(client, {
       accountId,
@@ -199,6 +208,8 @@ export async function handleResetAccount(
         `DELETE FROM city_assist WHERE account_id = $1 OR city_id IN (SELECT id FROM cities WHERE account_id = $1)`,
         [accountId],
       );
+      // 联盟集结（v167，AISLG-348）：解散其创建的待命集结并退还他方兵力，删除自身参战记录
+      await cleanupRalliesForAccountReset(client, accountId);
       // v27（AISLG-77）：科技等级与研究记录一并清空（回到开号初始状态）
       await client.query(`DELETE FROM tech_research WHERE account_id = $1`, [accountId]);
       // v29（AISLG-76）：黄巾之乱的个人贡献一并清空
@@ -231,6 +242,9 @@ export async function handleResetAccount(
       }
       firstCityId = cityRes.rows[0].id as string;
       const cityIds = cityRes.rows.map((row: { id: string }) => row.id);
+      // v143（AISLG-316）：名下固定城重置后要原地恢复为 NPC 城（不能变成空野地、也不能删除
+      // fixed_cities 行）；在删除城池行之前先记下坐标与来源等级。
+      const fixedCities = await loadOwnedFixedCities(client, accountId, firstCityId);
       // 世界数据（v12）：占领的野地清驻军并回到无主；分城地块转回无主野地
       // （NPC 城池有限存量，被占后不复活）；随后删除分城行，主城与地块保留
       await client.query(
@@ -251,6 +265,10 @@ export async function handleResetAccount(
         [cityIds, firstCityId],
       );
       await client.query(`DELETE FROM cities WHERE account_id = $1 AND id <> $2`, [accountId, firstCityId]);
+      // 固定城地块恢复为 NPC 城（保留编号 / 名字 / 坐标；归属与旗帜清除）
+      for (const fixed of fixedCities) {
+        await restoreFixedCityNpc(client, fixed.x, fixed.y);
+      }
       await client.query(
         `DELETE FROM city_buildings WHERE city_id = ANY($1::uuid[])`,
         [cityIds],
@@ -287,12 +305,14 @@ export async function handleResetAccount(
     // Agent 离线日报同属账号数据，一并清空（v23 AISLG-54）
     await client.query(`DELETE FROM agent_daily_reports WHERE account_id = $1`, [accountId]);
     // 累计掠夺台账随重置清零（v23 AISLG-61）
-    await client.query(`UPDATE accounts SET plunder_total = 0, prestige = 0, nobility = 0 WHERE id = $1`, [accountId]);
+    await client.query(`UPDATE accounts SET plunder_total = 0, pvp_merit = 0, pvp_merit_at = NULL, prestige = 0, nobility = 0 WHERE id = $1`, [accountId]);
+    await client.query(`DELETE FROM pvp_merit_daily WHERE attacker_id = $1 OR defender_id = $1`, [accountId]);
     await client.query(`DELETE FROM nobility_claims WHERE account_id = $1`, [accountId]);
     // v38（AISLG-122）：重置 = 回到开号初始状态——重新进入新手保护（3 天基准随缩放），
     // 清掉主动免战与本城被动免战（免战是「城被攻破」的产物，重置后不再是）
     await client.query(
-      `UPDATE accounts SET newbie_until = $2, self_truce_until = NULL, self_truce_used_at = NULL WHERE id = $1`,
+      `UPDATE accounts SET newbie_until = $2, self_truce_until = NULL, self_truce_used_at = NULL,
+           item_truce_city_id = NULL, item_truce_until = NULL WHERE id = $1`,
       [accountId, newbieUntilFrom(new Date())],
     );
     await client.query(

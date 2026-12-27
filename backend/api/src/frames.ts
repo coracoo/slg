@@ -1,7 +1,9 @@
 // 协议帧层：错误文案、响应发送与请求参数读取。
 // handlers 只负责业务路由，帧的构造与字段校验集中在这里。
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { logLoginFailed } from './conn-diag';
+import { noteResponse } from './request-timing';
 import type { ConnInfo, ConnectionRegistry } from './connections';
 import type { ErrorCode as ErrorCodeType, ResponseFrame } from '../../common/src/protocol';
 
@@ -64,7 +66,8 @@ export const ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   WILD_HERO_UNOCCUPIABLE: '在野名将所在的野地不能被占领：打下来只能拿到结交资格，地块保持无主',
   TERRITORY_LIMIT: '占领野地数已达官府等级上限（占领上限 = 官府等级，升级官府可提高上限）',
   GOVERNMENT_TOO_LOW: '占领 NPC 城需要主城官府达到 3 级',
-  BRANCH_LIMIT: '分城名额已满（上限 = 主城官府等级 ÷ 2，向下取整，名城也计入；升级主城官府或放弃一座分城可腾出名额）',
+  NPC_CITY_NOT_OCCUPIABLE: '该特殊 NPC 城不可占领，可以掠夺',
+  BRANCH_LIMIT: '普通分城名额已满',
   TARGET_LEVEL_TOO_HIGH: '目标 NPC 城等级高于出发城的官府等级（只能占领不高于出发城官府等级的城）',
   OUTER_NOT_CLEARED: '名城外围驻军尚未清空，不能直接攻城守或占领；请先出征清理外围（task=plunder），外围清空后在限时内攻城',
   DISCARD_COOLDOWN: '该分城刚被本账号放弃，冷却未结束前不能再占回（冷却天数 = 放弃时的官府等级）',
@@ -76,16 +79,18 @@ export const ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   ARMY_OUTSIDE: '该城仍有部队在外（行军 / 返程 / 运输 / 侦察），等它们回来后再放弃',
   WILDERNESS_GARRISONED: '名下野地里仍有驻军，请先召回（RECALL_MARCH）后再放弃',
   FAMOUS_CITY_NOT_CAPITAL: '名城不能设为主城（名城永远可被占领，只能是分城）',
+  FIXED_CITY_NOT_CAPITAL: '固定城不能设为主城（固定城必须保持可被占领）',
   CAPITAL_SWAP_COOLDOWN: '设为主城后 24 小时内不能再次更换（冷却未结束，见 retryAfterSeconds）',
   CAPITAL_SWAP_UNDER_ATTACK: '有他人玩家的出征正奔向你的城或野地，暂不能设为主城（等来袭结束后再试）',
   CAPITAL_SWAP_DURABILITY_LOW: '目标分城城防值未满 100，被打残的城不能设为主城（等城防回满后再试）',
-  BRANCH_LIMIT_EXCEEDED: '换完后分城数将超过新主城的分城上限（上限 = 新主城官府等级 ÷ 2，向下取整；见 limit 与 branchCount）',
+  BRANCH_LIMIT_EXCEEDED: '换完后分城数将超过新主城的分城上限（该错误码已随分城上限取消停用，v143）',
+  FIXED_CITY_RENAME: '固定城保留历史名称与编号，不能改名',
   CARGO_OVER_CAPACITY: '运输货物总量超过所派部队的负重，请减少货物或多派部队（民夫负重最高）',
   TECH_LEVEL_MAX: '该科技已满级',
   RESEARCH_IN_PROGRESS: '已有进行中的研究，同一时间只能研究一项（可等待完成或取消）',
   ACADEMY_TOO_LOW: '发起研究的城书院等级不足：第 N 级科技要求书院 ≥ N 级（未建书院按 0 级）',
   RESEARCH_NOT_CANCELLABLE: '没有可取消的研究（不存在、不属于本账号或已完成）',
-  DEPLOY_LIMIT: '校场等级不足，不能再派出部队（本城同时在外的部队数已达上限：上限 = max(1, min(校场等级, 官府等级))，升级校场或官府可提高）',
+  DEPLOY_LIMIT: '校场等级不足，不能再派出部队（本城同时在外的部队数已达上限：上限 = max(1, min(校场等级, 官府等级)) × 5，升级校场或官府可提高）',
   MOVING_TARGET_GONE: '该移动目标不存在、已被击败或已过时消失',
   TAVERN_NOT_BUILT: '该城尚未建造酒馆，无法招募武将',
   HERO_CANDIDATE_GONE: '该候选武将不存在或已被刷新掉，请重新查看酒馆候选',
@@ -110,6 +115,44 @@ export const ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   TARGET_IN_TRUCE: '目标处于免战期（被打后免战或主动免战），玩家与 NPC 都不能再攻击；data.until / retryAfterSeconds 为截止时刻与剩余秒数',
   SELF_TRUCE_ACTIVE: '自己的主动免战生效中，不能出兵攻打玩家（打野地 / NPC 不受影响）；data.until / retryAfterSeconds 为截止时刻与剩余秒数',
   TRUCE_ALREADY_ACTIVE: '主动免战已在生效中，无需重复开启；data.until 为截止时刻',
+  ITEM_TRUCE_ACTIVE: '当前已有生效中的免战（被动免战、免费主动免战或道具免战），无法开启新的免战；data.until 为截止时刻',
+  ITEM_TRUCE_COOLDOWN: '免战牌处于账号共享冷却中（使用后 24 小时基准随缩放）；data.nextAvailableAt 为下次可用时刻',
+  ITEM_TRUCE_INCOMING: '该城正有其他玩家的进攻或侦察部队在途，暂时不能使用免战牌',
+  ITEM_TRUCE_DURABILITY: '分城城防值未满 100，暂时不能使用免战牌；data.durability 为当前城防值',
+  ITEM_TRUCE_NOT_ACTIVE: '该城池没有生效中的道具免战可解除',
+  TRANSFER_NOT_FIXED_CITY: '仅限本季登记清单中的固定城可发起联盟转让（主城、普通分城、旧名城不可转让）',
+  TRANSFER_NOT_SAME_ALLIANCE: '转让双方不在同一联盟',
+  TRANSFER_ALLY_TOO_SHORT: '双方处于同一联盟未满 24 小时，暂不可转让',
+  TRANSFER_COOLDOWN: '该固定城距离上次成功转让未满 48 小时，冷却中',
+  TRANSFER_EXISTS: '该固定城已有一条待处理的转让申请',
+  TRANSFER_NOT_FOUND: '转让申请不存在或已处理',
+  TRANSFER_EXPIRED: '转让申请已超过 24 小时有效期，请重新发起',
+  TRANSFER_TARGET_GOV_LOW: '接收方主城官府等级不足 3 级，不满足固定城占城条件',
+  TRANSFER_DURABILITY_LOW: '该固定城城防值未满 100，暂不可转让',
+  TRANSFER_UNDER_ATTACK: '该城正有敌方部队/侦察在途、NPC 袭击或势力围攻进行中，暂不可转让',
+  TRANSFER_IN_TRUCE: '该城或原主处于免战期中，暂不可转让',
+  TRANSFER_FORBIDDEN: '无权操作该转让申请（仅发起方可撤回，仅接收方可确认/拒绝）',
+  RALLY_NOT_FOUND: '联盟集结不存在、已结束或不属于当前联盟',
+  RALLY_LIMIT: '当前联盟进行中的集结已达上限（最多 2 个）',
+  RALLY_FULL: '该集结已达上限（最多 5 支队伍）',
+  RALLY_ALREADY_JOINED: '你已在该集结中出兵，每人每场限 1 支',
+  RALLY_NOT_JOINED: '目标成员未加入该集结',
+  RALLY_INVALID_STATUS: '集结当前状态不允许该操作',
+  RALLY_EMPTY: '发起总攻时至少需要 1 支参战队伍',
+  RALLY_NO_ARRIVED_MEMBERS: '当前所有参战队伍均仍在赶往集合点，请至少等待 1 支队伍到位后再发起总攻',
+  RALLY_TARGET_INVALID: '该目标不可发起联盟集结（仅开放他人分城、NPC 城与势力老巢，拒绝主城与野地）',
+  RALLY_FORBIDDEN: '权限不足（仅盟主/副盟主可管理集结，且仅发起人可带将参战）',
+  HELP_NOT_FOUND: '资源求助单不存在，或不属于本联盟',
+  HELP_REQUEST_EXISTS: '每人同时最多存在 1 条进行中的资源求助',
+  HELP_COOLDOWN: '发起资源求助仍在 4 小时冷却期内（现实时间）',
+  HELP_DAILY_LIMIT: '求助数量超过今日剩余受助上限（北京日 0 点重置）',
+  HELP_SINGLE_LIMIT: '求助数量超过主城官府等级对应的单次受助上限',
+  HELP_EXPIRED: '该求助单已超过 12 小时有效期并自动关闭',
+  HELP_INVALID_STATUS: '求助单当前状态不允许该操作',
+  HELP_SELF_DONATE: '不能捐助自己发起的资源求助',
+  HELP_GOVERNMENT_TOO_LOW: '捐助方主城官府等级不足（需 ≥ 6 级）',
+  HELP_JOIN_TIME_TOO_SHORT: '捐助方入盟时长未满 24 小时（现实时间）',
+  HELP_AMOUNT_EXCEEDS_REMAINING: '捐助数量超过求助单当前剩余缺口',
   TRUCE_WEEKLY_USED: '本周的主动免战已用过（每周一次免费）；data.nextAvailableAt / retryAfterSeconds 为下次可开启时刻与剩余秒数',
   TRUCE_NOT_ACTIVE: '没有生效中的主动免战，无需解除',
   PASSIVE_TRUCE_NOT_CANCELLABLE: '城池处于被动免战（被攻破 / 被抢后的保护）中，不能主动解除；data.until / retryAfterSeconds 为截止时刻与剩余秒数',
@@ -219,8 +262,11 @@ export const ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   ITEM_STACK_FULL: '该道具已达堆叠上限，不能再买这么多',
   ITEM_PRICE_CHANGED: '道具单价已变化，请刷新后重新确认',
   ITEM_NOT_USABLE: '这个道具不能直接使用',
-  ADVISOR_ORDER_MAX_DURATION: '幕僚令已达上限：额外连接已满、到期时间也已到 28 天，现在再用不会有变化',
+  ADVISOR_ORDER_MAX_DURATION: '幕僚令已达上限（Agent 连接总数最多 10 条）或当前不在可生效的赛季内，无法使用（不消耗道具）',
+  TRADE_PERMIT_ACTIVE: '本赛季通商令已生效，不可叠加',
+  TRADE_PERMIT_NO_SEASON: '当前无进行中赛季或本赛季已结束，无法使用通商令（不消耗道具）',
   MOVE_CITY_FAMOUS: '名城不能迁移',
+  MOVE_CITY_FIXED: '固定城不能迁移（名称、编号与坐标本季固定不变）',
   MOVE_CITY_ARMY_OUTSIDE: '本城有部队在外，不能迁移',
   MOVE_CITY_HAS_ALLY_FORCE: '本城有盟友驻军协防，请先请对方召回后再迁移',
   MOVE_CITY_IN_BATTLE: '本城或名下野地正在战乱中，不能迁移',
@@ -228,12 +274,22 @@ export const ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   MOVE_CITY_TILE_TAKEN: '目标地块刚被占用，请重新选择',
   MOVE_CITY_TOO_CLOSE: '离其他玩家城池太近（需至少间隔 3 格）',
   MOVE_CITY_NO_SPACE: '世界中已没有可迁入的空野地',
-  MOVE_CITY_ATTACK_LOCK: '迁城后 12 小时内这座城不能出征打别人',
+  MOVE_CITY_ATTACK_LOCK: '这座城仍在指定坐标迁城限制期，当前行动受限。可出征或侦察无主普通野地、普通 NPC 城及未灭亡的势力老巢，也可截击 NPC 运粮商队和流寇',
   ANNOUNCEMENT_NOT_FOUND: '公告不存在、已撤回或尚未生效',
   MAINTENANCE: '服务器正在换季维护，请稍后再试',
   // AGENT_TOKEN_LIMIT（v43 多令牌上限）已随 v46 移除
   INTERNAL: '服务端内部错误',
 };
+
+// 连接可并发处理多帧，快照只随当前请求传播，不能存到连接上。
+export const requestRateLimit = new AsyncLocalStorage<ResponseFrame['rateLimit']>();
+
+function sendResponse(registry: ConnectionRegistry, conn: ConnInfo, frame: ResponseFrame): void {
+  const info = requestRateLimit.getStore();
+  if (info) frame.rateLimit = info;
+  noteResponse(frame);
+  registry.send(conn, frame);
+}
 
 export function respondOk(
   registry: ConnectionRegistry,
@@ -246,7 +302,7 @@ export function respondOk(
   if (seq !== undefined) {
     frame.seq = seq;
   }
-  registry.send(conn, frame);
+  sendResponse(registry, conn, frame);
 }
 
 export function respondError(
@@ -269,7 +325,7 @@ export function respondError(
     frame.data = data;
   }
   logLoginFailed(conn, op, code);
-  registry.send(conn, frame);
+  sendResponse(registry, conn, frame);
 }
 
 export function readString(data: Record<string, unknown> | undefined, key: string): string | null {

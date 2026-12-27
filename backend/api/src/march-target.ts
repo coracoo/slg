@@ -10,22 +10,21 @@ import {
   type TroopKind,
 } from '../../common/src/protocol';
 import { isEmptyArmy } from '../../common/src/battle';
-import { PLUNDER_COOLDOWN_MS, inPlunderCooldown, territoryLimit } from '../../common/src/plunder';
+import { inPlunderCooldown, territoryLimit } from '../../common/src/plunder';
 import type { NpcCitySnapshot } from '../../common/src/world';
 import type { TileRow } from '../../common/src/world-db';
-import { checkOccupyNpcCity, type OccupyCityDenial } from '../../common/src/branch-city';
+import { checkOccupyNpcCity, npcCityOccupyKind, type OccupyCityDenial } from '../../common/src/branch-city';
 import { famousStage } from '../../common/src/famous-city';
-import { FAMOUS_CITY_NOBILITY_INDEX } from '../../common/src/nobility';
 import { isLuoyangName, luoyangWindowOpen, nextLuoyangOpen } from '../../common/src/luoyang';
-import { loadNobilityIndex } from '../../common/src/nobility-db';
 import { loadBuildingLevels } from '../../common/src/production';
 import { loadBranchStanding, loadDiscardCooldownActive } from '../../common/src/branch-city-db';
 import { loadFamousTenureState } from '../../common/src/famous-tenure-db';
+import { loadFixedCityAt, loadFixedCityByCityId } from '../../common/src/fixed-city-db';
 import { parseCargo } from '../../common/src/transport';
 import { loadMovingTarget, rowIndexAt, rowStepMs } from '../../common/src/moving-target-db';
 import { loadCampAt } from '../../common/src/yellow-turban-db';
 import { isAllyOfCity, pvpTargetDenial, wildernessDenial } from './march-target-guards';
-import { reachWindowOf, routeIndexOfCell } from '../../common/src/moving-target';
+import { isMovingKind, reachWindowOf, routeIndexOfCell } from '../../common/src/moving-target';
 import { canAssist, cannotAttack } from '../../common/src/alliance-db';
 import { assistLimitDenial } from '../../common/src/city-assist-db';
 import { factionLairAttackable, isFactionLairTarget } from '../../common/src/faction-db';
@@ -150,7 +149,7 @@ export interface MarchTargetVerdict {
 /**
  * 出征目标判定与发起前校验（v16）：
  * - 无主野地 → 按 task 落 purpose（plunder / occupy；occupy 先核占领上限 =
- *   官府等级，超限 TERRITORY_LIMIT；plunder 先核 24 小时掠夺冷却，冷却中
+ *   官府等级，超限 TERRITORY_LIMIT；plunder 先核野地 18 小时掠夺冷却，冷却中
  *   PLUNDER_COOLDOWN）；
  * - 本账号占领的野地 → reinforce（增援驻军，不战斗，task 忽略）；
  * - NPC 城池（未被占领）→ plunder（校验掠夺冷却）或 occupy（v24：占领变分城，校验
@@ -217,7 +216,7 @@ export async function resolveMarchTarget(
         }
         return { purpose: 'occupy' };
       }
-      if (inPlunderCooldown(tile.plundered_at, dbNow)) {
+      if (inPlunderCooldown(tile.plundered_at, dbNow, tile.kind)) {
         return { purpose: null, reason: 'PLUNDER_COOLDOWN' };
       }
       return { purpose: 'plunder' };
@@ -263,49 +262,31 @@ export async function resolveMarchTarget(
     if (!tile.npc) {
       return { purpose: null, reason: 'TARGET_NOT_ATTACKABLE' };
     }
-    // v24（AISLG-58）：重新开放占领 NPC 城变分城——主城官府 ≥ 3、分城数 < 上限、
-    // 目标等级 ≤ 出发城官府等级；到达时 Worker 在锁内复核。占领不受掠夺冷却限制
-    // v24（AISLG-56）：名城分两阶段——外围阶段的出征打外围（掠夺 / 占领都先清外围，
-    // 不受掠夺冷却限制）；外围未清时直接占领（攻城守）被拒绝并提示原因
-    const famous = (tile.npc as NpcCitySnapshot).famous;
+    // v24（AISLG-58）：占领 NPC 城变分城——主城官府 ≥ 3、目标等级 ≤ 出发城官府等级；
+    // 到达时 Worker 在锁内复核。占领不受掠夺冷却限制。
+    // AISLG-341：随机 NPC 城恢复占领并计入普通分城名额；固定城独立，特殊 NPC 沿用限制。
+    const fixed = await loadFixedCityAt(client, tile.x, tile.y);
+    const famous = fixed ? undefined : (tile.npc as NpcCitySnapshot).famous;
+    const occupyKind = npcCityOccupyKind(fixed !== null, tile.npc as NpcCitySnapshot);
+    const occupiable = occupyKind === 'fixed' || occupyKind === 'ordinary';
     const outerStage = famous !== undefined && famousStage(famous, dbNow) === 'outer';
-    if (task === 'occupy' && outerStage) {
-      return { purpose: null, reason: 'OUTER_NOT_CLEARED' };
+    if (task === 'occupy' && !occupiable) {
+      return { purpose: null, reason: 'NPC_CITY_NOT_OCCUPIABLE' };
     }
     if (task === 'occupy') {
-      // v76（AISLG-197）：名城需要「大夫」及以上爵位；攻打外围与掠夺不受限
-      if (famous !== undefined) {
-        const current = await loadNobilityIndex(client, accountId);
-        if (current < FAMOUS_CITY_NOBILITY_INDEX) {
-          return { purpose: null, reason: 'NOBILITY_TOO_LOW', nobility: { required: FAMOUS_CITY_NOBILITY_INDEX, current } };
-        }
-      }
       const standing = await loadBranchStanding(client, accountId);
-      // v111（AISLG-259）：名城另受「每账号最多 1 座」与「到期封禁 48 小时」限制（到达时 Worker 复核）
-      const famousTenure =
-        famous !== undefined
-          ? await loadFamousTenureState(client, accountId, famous.name, dbNow)
-          : undefined;
       const denial = checkOccupyNpcCity({
         mainGovernment: standing.mainGovernment,
         fromGovernment: governmentLevel,
-        branchCount: standing.branchCount,
+        occupiable,
+        ordinaryCount: occupyKind === 'ordinary' ? standing.ordinaryCount : undefined,
         targetLevel: tile.level,
         discardCooldown: await loadDiscardCooldownActive(client, accountId, tile.x, tile.y),
-        famous: famousTenure,
         now: dbNow,
       });
-      if (!denial) {
-        return { purpose: 'occupy' };
-      }
-      return {
-        purpose: null,
-        reason: denial,
-        // 封禁中给客户端封禁截止，便于提示「到某时再来占」
-        ...(denial === 'FAMOUS_BANNED' && famousTenure?.bannedUntil ? { bannedUntil: famousTenure.bannedUntil } : {}),
-      };
+      return denial ? { purpose: null, reason: denial } : { purpose: 'occupy' };
     }
-    if (!outerStage && inPlunderCooldown(tile.plundered_at, dbNow)) {
+    if (!outerStage && inPlunderCooldown(tile.plundered_at, dbNow, tile.kind)) {
       return { purpose: null, reason: 'PLUNDER_COOLDOWN' };
     }
     return { purpose: 'plunder' };
@@ -315,7 +296,8 @@ export async function resolveMarchTarget(
     return { purpose: null, reason: 'TARGET_NOT_ATTACKABLE' };
   }
   const cityRes = await client.query(
-    `SELECT c.id, c.account_id, c.truce_until, c.famous_name, a.newbie_until, a.self_truce_until
+    `SELECT c.id, c.account_id, c.truce_until, c.famous_name, a.newbie_until, a.self_truce_until,
+            CASE WHEN a.item_truce_city_id = c.id THEN a.item_truce_until END AS item_truce_until
      FROM cities c JOIN accounts a ON a.id = c.account_id
      WHERE c.id = $1`,
     [tile.owner_city_id],
@@ -325,7 +307,7 @@ export async function resolveMarchTarget(
   }
   const city = cityRes.rows[0] as {
     id: string; account_id: string; truce_until: Date | null; famous_name: string | null;
-    newbie_until: Date | null; self_truce_until: Date | null;
+    newbie_until: Date | null; self_truce_until: Date | null; item_truce_until: Date | null;
   };
   if (city.account_id === accountId) {
     if (task === 'assist') {
@@ -354,30 +336,35 @@ export async function resolveMarchTarget(
   if (task === 'assist') {
     return { purpose: null, reason: 'ASSIST_NOT_ALLY' };
   }
+  const cardUntil = city.item_truce_until;
+  if (cardUntil && cardUntil > dbNow) {
+    return { purpose: null, reason: 'TARGET_IN_TRUCE', protectedUntil: cardUntil };
+  }
   // 他人城池（v38 AISLG-122 开放掠夺；v40 AISLG-124 分城开放「占领」）
   if (task === 'occupy') {
     // 主城永远不能被占领（只能被掠夺）
     const mainRes = await client.query(
-      `SELECT id FROM cities WHERE account_id = $1 ORDER BY created_at LIMIT 1`,
+      `SELECT id FROM cities WHERE account_id = $1 ORDER BY created_at, id LIMIT 1`,
       [city.account_id],
     );
     if ((mainRes.rows[0] as { id: string } | undefined)?.id === city.id) {
       return { purpose: null, reason: 'TASK_INVALID_FOR_TARGET' };
     }
-    // 分城：占领资格与 NPC 城同口径（主城官府 ≥3、分城名额、目标等级 ≤ 出发城官府；
-    // 目标等级 = 该城官府等级）。发起时初核，Worker 到达复核（名额没了照打、只降城防值）
+    // 分城：占领资格与 NPC 城同口径（主城官府 ≥3、目标等级 ≤ 出发城官府）；
+    // 普通分城共用 NPC 城名额；固定城与存量旧名城独立。
+    // 固定城不走旧名城限制；旧名城仍受「每账号最多 1 座」与「到期封禁 48 小时」限制。
     const standing = await loadBranchStanding(client, accountId);
     const targetLevel = (await loadBuildingLevels(client, city.id)).government;
-    // v111（AISLG-259）：目标是名城时另受「每账号最多 1 座」与「到期封禁 48 小时」限制
+    const fixed = (await loadFixedCityByCityId(client, city.id)) !== null;
     const famousTenure =
-      city.famous_name !== null
+      !fixed && city.famous_name !== null
         ? await loadFamousTenureState(client, accountId, city.famous_name, dbNow)
         : undefined;
     const denial = checkOccupyNpcCity({
       mainGovernment: standing.mainGovernment,
       fromGovernment: governmentLevel,
-      branchCount: standing.branchCount,
       targetLevel,
+      ordinaryCount: !fixed && city.famous_name === null ? standing.ordinaryCount : undefined,
       famous: famousTenure,
       now: dbNow,
     });
@@ -420,10 +407,13 @@ export async function resolveIntercept(
   dbNow: Date,
 ): Promise<MarchTargetVerdict> {
   const row = await loadMovingTarget(client, targetId);
-  if (!row || row.status !== 'active' || row.ends_at.getTime() <= dbNow.getTime()) {
+  if (!row || !isMovingKind(row.kind) || row.status !== 'active') {
     return { purpose: null, reason: 'MOVING_TARGET_GONE' };
   }
-  const index = rowIndexAt(row, dbNow.getTime()) ?? 0;
+  const index = rowIndexAt(row, dbNow.getTime());
+  if (index === null) {
+    return { purpose: null, reason: 'MOVING_TARGET_GONE' };
+  }
   if (routeIndexOfCell(row.route, x, y, index) < 0) {
     return { purpose: null, reason: 'INVALID_PARAMS' };
   }

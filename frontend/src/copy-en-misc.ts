@@ -151,6 +151,7 @@ export const ERRORS_EN = {
   },
   rename: {
     invalidParams: 'The name must be 1..24 characters after trimming leading and trailing whitespace',
+    fixedCity: 'Fixed Cities keep their historical name and number and cannot be renamed',
     fallback: 'Rename failed',
   },
   reset: {
@@ -158,7 +159,7 @@ export const ERRORS_EN = {
   },
   recruit: {
     troopNotAvailable: 'This troop type requires a higher-level Barracks',
-    eliteTroopLocked: 'This troop is a Famous City exclusive: it can only be recruited in a branch city of the matching Famous City',
+    eliteTroopLocked: 'This troop is a Fixed City exclusive: it can only be recruited at the matching Fixed City barracks after capture',
     insufficientResources: 'Not enough resources for this recruitment (current resources in the top bar)',
     insufficientPopulation: 'Not enough population to recruit that many (population grows over time; Houses raise the cap)',
     queueFull: 'Recruit queue is full — wait for the first task to finish before queueing another',
@@ -293,6 +294,7 @@ export const TRUCE_COPY_EN = {
       ? `Truce Shield enabled until ${until} (while it is on, no one can attack you and you cannot attack players)`
       : 'Truce Shield enabled',
   errAlreadyActive: 'Truce Shield is already active — no need to enable it again',
+  errItemTruceActive: 'A City Truce Card is currently active — end it first before enabling the free Truce Shield',
   errWeeklyUsed: "This week's Truce Shield has already been used (one free use per week)",
   errWeeklyUsedLeft: (seconds: number) => {
     const hours = Math.ceil(seconds / 3600);
@@ -300,7 +302,9 @@ export const TRUCE_COPY_EN = {
   },
   errFallback: 'Failed to enable Truce Shield, please try again later',
   cancelledText: 'Truce Shield ended early (this week’s use is not refunded)',
+  itemTruceCancelledText: 'City Truce Card ended early (card and cooldown are not refunded)',
   errNotActive: 'No active Truce Shield to end',
+  errItemTruceNotActive: 'This city has no active City Truce Card to end',
   errPassive: 'Your city is under passive protection (after being conquered or raided) and the shield cannot be ended early',
   cancelFallback: 'Failed to end the Truce Shield early, please try again later',
 } satisfies typeof COPY['truce'];

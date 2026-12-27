@@ -1,3 +1,4 @@
+import { phase, currentTrace } from '../../common/src/perf';
 // Worker 世界结算的共用工具（v13 起；v16 下沉 markMarchArrived / abortMarchToReturn，
 // 供 world-tick / battle-tick / plunder-tick 三方共用）：
 // 行军行形态、通知载荷、城池锁定结算、战利品入账、部队入城与事件记录。
@@ -138,6 +139,8 @@ export async function saveBattleReport(
 export interface MarchRow {
   /** 迷雾（AISLG-224 复核）：盲打校验被拒（到达原路返回） */
   fog_denied?: boolean;
+  /** 出发时在指定坐标迁城锁内，只能结算普通 PvE。 */
+  move_locked_pve?: boolean;
   id: string;
   account_id: string;
   from_city_id: string;
@@ -187,6 +190,7 @@ export async function settleOwnerCity(
   cityId: string,
   target?: Date | null,
 ): Promise<{ row: CityProductionRow & { x: number | null; y: number | null } | null; account?: string; armyFoodUsePerHour?: number }> {
+  currentTrace()?.cities.add(cityId);
   const res = await client.query(
     `SELECT c.id, c.account_id, c.x, c.y, c.gold, c.wood, c.food, c.stone, c.iron,
             c.settled_at, c.gold_rem, c.food_rem, c.wood_rem, c.stone_rem, c.iron_rem,
@@ -208,7 +212,7 @@ export async function settleOwnerCity(
     settleTo = nowRes.rows[0].now as Date;
   }
   const anchor = settleTo > row.settled_at ? settleTo : row.settled_at;
-  await settleCityProduction(client, row, levels, anchor, territory, armyFoodUsePerHour);
+  await phase('production_ms', () => settleCityProduction(client, row, levels, anchor, territory, armyFoodUsePerHour));
   return { row, account: row.account_id, armyFoodUsePerHour };
 }
 
@@ -221,25 +225,8 @@ export async function creditLoot(client: pg.PoolClient, cityId: string, loot: Re
   );
 }
 
-/** 部队并入城内驻军（返程回城 / 调兵入城） */
-export async function troopsEnterCity(
-  client: pg.PoolClient,
-  cityId: string,
-  troops: Partial<Record<TroopKind, number>>,
-): Promise<void> {
-  for (const [troop, count] of Object.entries(troops)) {
-    const value = Math.floor(count ?? 0);
-    if (value <= 0) {
-      continue;
-    }
-    await client.query(
-      `INSERT INTO city_army (city_id, troop, count) VALUES ($1, $2, $3)
-       ON CONFLICT (city_id, troop)
-       DO UPDATE SET count = city_army.count + EXCLUDED.count, updated_at = now()`,
-      [cityId, troop, value],
-    );
-  }
-}
+/** 部队并入城内驻军（已抽至 common/src/city-detach.ts，供 API 与 Worker 共用） */
+export { troopsEnterCity } from '../../common/src/city-detach';
 
 /** 记录行军完成事件（outcome：battle_won / battle_lost / reinforced / returned / aborted / scouted / transferred） */
 export async function completeMarchEvent(

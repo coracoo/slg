@@ -8,6 +8,8 @@
 import { RESOURCE_KEYS, TROOP_KINDS, type Resources, type TroopKind } from './protocol';
 import { scaledSeconds } from './time-scale';
 import { famousCityOfEliteTroop } from './famous-effects';
+import { fixedCityIdOfEliteTroop } from './fixed-cities';
+import { TROOP_POPULATION } from './troop-counter';
 
 export interface TroopInfo {
   /** 兵种 */
@@ -34,7 +36,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'porter',
     label: '民夫',
     cost: { gold: 50, wood: 30, food: 30, stone: 0, iron: 0 },
-    population: 1,
+    population: TROOP_POPULATION.porter,
     unitSeconds: 8,
     barracksLevel: 1,
     foodUse: 2,
@@ -44,7 +46,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'militia',
     label: '义兵',
     cost: { gold: 80, wood: 20, food: 50, stone: 0, iron: 0 },
-    population: 1,
+    population: TROOP_POPULATION.militia,
     unitSeconds: 10,
     barracksLevel: 1,
     foodUse: 3,
@@ -54,7 +56,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'scout',
     label: '斥候',
     cost: { gold: 100, wood: 50, food: 80, stone: 0, iron: 0 },
-    population: 1,
+    population: TROOP_POPULATION.scout,
     unitSeconds: 15,
     barracksLevel: 2,
     foodUse: 4,
@@ -64,7 +66,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'pikeman',
     label: '长枪兵',
     cost: { gold: 150, wood: 80, food: 100, stone: 0, iron: 50 },
-    population: 1,
+    population: TROOP_POPULATION.pikeman,
     unitSeconds: 20,
     barracksLevel: 3,
     foodUse: 5,
@@ -74,7 +76,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'swordsman',
     label: '刀盾兵',
     cost: { gold: 180, wood: 60, food: 120, stone: 0, iron: 80 },
-    population: 1,
+    population: TROOP_POPULATION.swordsman,
     unitSeconds: 25,
     barracksLevel: 4,
     foodUse: 6,
@@ -84,7 +86,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'archer',
     label: '弓箭兵',
     cost: { gold: 200, wood: 120, food: 100, stone: 0, iron: 60 },
-    population: 1,
+    population: TROOP_POPULATION.archer,
     unitSeconds: 30,
     barracksLevel: 5,
     foodUse: 6,
@@ -94,7 +96,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'cavalry',
     label: '轻骑兵',
     cost: { gold: 300, wood: 80, food: 150, stone: 0, iron: 100 },
-    population: 1,
+    population: TROOP_POPULATION.cavalry,
     unitSeconds: 40,
     barracksLevel: 6,
     foodUse: 12,
@@ -105,7 +107,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'iron_cavalry',
     label: '铁骑兵',
     cost: { gold: 600, wood: 100, food: 200, stone: 0, iron: 300 },
-    population: 3,
+    population: TROOP_POPULATION.iron_cavalry,
     unitSeconds: 60,
     barracksLevel: 11,
     foodUse: 30,
@@ -115,7 +117,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'supply_wagon',
     label: '辎重车',
     cost: { gold: 200, wood: 300, food: 60, stone: 0, iron: 40 },
-    population: 6,
+    population: TROOP_POPULATION.supply_wagon,
     unitSeconds: 30,
     barracksLevel: 3,
     foodUse: 10,
@@ -125,7 +127,7 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'ballista',
     label: '床弩',
     cost: { gold: 350, wood: 300, food: 80, stone: 0, iron: 120 },
-    population: 3,
+    population: TROOP_POPULATION.ballista,
     unitSeconds: 45,
     barracksLevel: 7,
     foodUse: 8,
@@ -135,19 +137,21 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
     troop: 'siege_ram',
     label: '冲车',
     cost: { gold: 400, wood: 400, food: 80, stone: 100, iron: 100 },
-    population: 5,
-    unitSeconds: 60,
+    population: TROOP_POPULATION.siege_ram,
+    unitSeconds: 35,
     barracksLevel: 8,
     foodUse: 10,
     carry: 0,
   },
-  // ---- v64 名城专属兵种（AISLG-168，占位数值）：以对应普通兵为底——成本 ×2、人口 ×2、单兵时长 ×1.5、耗粮 ×1.5、
-  // 军营门槛 +3；属性见 battle-engine.ts 的 TROOP_STATS。只能在占领对应名城的分城军营征募（famousCityOfEliteTroop）。
+  // ---- 固定城专属兵种（v64 AISLG-168；AISLG-337 接到对应固定城并按同资源/同人口校准成本）：
+  // 以对应普通兵为底——成本 ×1.5（由原 ×2 下调至与耗粮/时长同档，使同资源实战稳定优于常规兵）、
+  // 人口 ×2、单兵时长 ×1.5、耗粮 ×1.5、军营门槛 +3；属性见 battle-engine.ts 的 TROOP_STATS。
+  // 只能在占领对应固定城（按固定城编号 fixedCityId 映射；兼容存量旧名城 famousName）的军营征募。
   yulin_guard: {
     troop: 'yulin_guard',
     label: '羽林卫',
-    cost: { gold: 360, wood: 120, food: 240, stone: 0, iron: 160 },
-    population: 2,
+    cost: { gold: 270, wood: 90, food: 180, stone: 0, iron: 120 },
+    population: TROOP_POPULATION.yulin_guard,
     unitSeconds: 38,
     barracksLevel: 7,
     foodUse: 9,
@@ -156,8 +160,8 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
   danyang_soldier: {
     troop: 'danyang_soldier',
     label: '丹阳兵',
-    cost: { gold: 360, wood: 120, food: 240, stone: 0, iron: 160 },
-    population: 2,
+    cost: { gold: 270, wood: 90, food: 180, stone: 0, iron: 120 },
+    population: TROOP_POPULATION.danyang_soldier,
     unitSeconds: 38,
     barracksLevel: 7,
     foodUse: 9,
@@ -166,8 +170,8 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
   baimao_soldier: {
     troop: 'baimao_soldier',
     label: '白毦兵',
-    cost: { gold: 300, wood: 160, food: 200, stone: 0, iron: 100 },
-    population: 2,
+    cost: { gold: 225, wood: 120, food: 150, stone: 0, iron: 75 },
+    population: TROOP_POPULATION.baimao_soldier,
     unitSeconds: 30,
     barracksLevel: 6,
     foodUse: 8,
@@ -176,8 +180,8 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
   huwei_guard: {
     troop: 'huwei_guard',
     label: '虎卫军',
-    cost: { gold: 300, wood: 160, food: 200, stone: 0, iron: 100 },
-    population: 2,
+    cost: { gold: 225, wood: 120, food: 150, stone: 0, iron: 75 },
+    population: TROOP_POPULATION.huwei_guard,
     unitSeconds: 30,
     barracksLevel: 6,
     foodUse: 8,
@@ -186,8 +190,8 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
   zhuge_crossbow: {
     troop: 'zhuge_crossbow',
     label: '诸葛连弩兵',
-    cost: { gold: 400, wood: 240, food: 200, stone: 0, iron: 120 },
-    population: 2,
+    cost: { gold: 300, wood: 180, food: 150, stone: 0, iron: 90 },
+    population: TROOP_POPULATION.zhuge_crossbow,
     unitSeconds: 45,
     barracksLevel: 8,
     foodUse: 9,
@@ -196,8 +200,8 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
   xiandeng_warrior: {
     troop: 'xiandeng_warrior',
     label: '先登死士',
-    cost: { gold: 400, wood: 240, food: 200, stone: 0, iron: 120 },
-    population: 2,
+    cost: { gold: 300, wood: 180, food: 150, stone: 0, iron: 90 },
+    population: TROOP_POPULATION.xiandeng_warrior,
     unitSeconds: 45,
     barracksLevel: 8,
     foodUse: 9,
@@ -206,8 +210,8 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
   hubao_cavalry: {
     troop: 'hubao_cavalry',
     label: '虎豹骑',
-    cost: { gold: 600, wood: 160, food: 300, stone: 0, iron: 200 },
-    population: 2,
+    cost: { gold: 450, wood: 120, food: 225, stone: 0, iron: 150 },
+    population: TROOP_POPULATION.hubao_cavalry,
     unitSeconds: 60,
     barracksLevel: 9,
     foodUse: 18,
@@ -216,8 +220,8 @@ export const TROOP_INFO: Record<TroopKind, TroopInfo> = {
   xiliang_cavalry: {
     troop: 'xiliang_cavalry',
     label: '西凉铁骑',
-    cost: { gold: 600, wood: 160, food: 300, stone: 0, iron: 200 },
-    population: 2,
+    cost: { gold: 450, wood: 120, food: 225, stone: 0, iron: 150 },
+    population: TROOP_POPULATION.xiliang_cavalry,
     unitSeconds: 60,
     barracksLevel: 9,
     foodUse: 18,
@@ -348,11 +352,17 @@ export function startRecruit(
   activeRecruits: number,
   queuedRecruits: number,
   famousName: string | null,
+  fixedCityId: number | null = null,
 ): StartRecruitVerdict {
-  // v64（AISLG-168）：专属兵种只能在占领对应名城的分城征募（名城标记 cities.famous_name，失守即失去资格）
+  // AISLG-337：专属兵种只能在占领对应固定城（按固定城编号映射，兼容存量旧名城 famous_name）的军营征募，失守即失去资格
+  const requiredFixedId = fixedCityIdOfEliteTroop(troop);
   const eliteCity = famousCityOfEliteTroop(troop);
-  if (eliteCity && famousName !== eliteCity) {
-    return { ok: false, code: 'ELITE_TROOP_LOCKED' };
+  if (requiredFixedId !== null || eliteCity !== null) {
+    const matchedFixed = requiredFixedId !== null && fixedCityId === requiredFixedId;
+    const matchedFamous = eliteCity !== null && famousName === eliteCity;
+    if (!matchedFixed && !matchedFamous) {
+      return { ok: false, code: 'ELITE_TROOP_LOCKED' };
+    }
   }
   if (barracksLevel < TROOP_INFO[troop].barracksLevel) {
     return { ok: false, code: 'TROOP_NOT_AVAILABLE' };

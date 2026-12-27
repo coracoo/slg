@@ -33,9 +33,11 @@ class MockGame {
   private readonly sockets: WebSocket[] = [];
   readonly logins: MockFrame[] = [];
   readonly requests: MockFrame[] = [];
+  readonly responseData = new Map<number, Record<string, unknown>>();
   scenario: Scenario = 'ok';
   /** 这些 op 号按错误应答（测错误路径） */
   failOps = new Set<number>();
+  quotaMode = false;
 
   private constructor() {
     this.server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -79,11 +81,22 @@ class MockGame {
       return;
     }
     this.requests.push(frame);
+    if (this.quotaMode) {
+      const ok = this.requests.length === 1;
+      const total = { limit: 2000, remaining: 0, nextRefillInMs: 1234 };
+      socket.send(JSON.stringify({
+        op: frame.op, seq: frame.seq, ok,
+        rateLimit: { windowMs: 60000, total, ...(!ok && { limitedBy: 'total' }) },
+        data: ok ? { city: '主城' } : { retryAfterMs: 1300 },
+        ...(!ok && { error: { code: 'RATE_LIMITED', message: '限速' } }),
+      }));
+      return;
+    }
     if (this.failOps.has(frame.op)) {
       this.reply(socket, frame, false, { code: 'INVALID_PARAMS', message: '请求参数缺失或格式不正确' });
       return;
     }
-    this.reply(socket, frame, true, { echoOp: frame.op, city: '主城' });
+    this.reply(socket, frame, true, this.responseData.get(frame.op) ?? { echoOp: frame.op, city: '主城' });
   }
 
   private reply(socket: WebSocket, frame: { op: number; seq: number }, ok: boolean, body: Record<string, unknown>): void {
@@ -208,6 +221,27 @@ test('登录与工具往返：LOGIN 带 token/asAgent/docVersion，工具调用�
   });
 });
 
+test('GET_STATE：cityOnly 布尔参数原样透传（op=10）', async () => {
+  await withMcp({}, async (game, client) => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((candidate) => candidate.name === 'GET_STATE');
+    const schema = tool?.inputSchema as { properties?: Record<string, { type?: string }> };
+    assert.equal(schema?.properties?.cityOnly?.type, 'boolean', 'cityOnly 应生成可选布尔参数');
+    assert.match(tool?.description ?? '', /cityOnly/);
+
+    const response = { city: { id: 'city-branch', name: '分城' } };
+    game.responseData.set(10, response);
+    const result = await client.callTool({ name: 'GET_STATE', arguments: { cityId: 'city-branch', cityOnly: true } });
+    assert.equal((result as { isError?: boolean }).isError ?? false, false, `调用应成功：${textOf(result)}`);
+    assert.deepEqual(JSON.parse(textOf(result)), response);
+
+    const request = game.requests.at(-1);
+    assert.equal(request?.op, 10, 'GET_STATE 帧序号应为 10');
+    assert.equal(request?.data?.cityId, 'city-branch');
+    assert.equal(request?.data?.cityOnly, true);
+  });
+});
+
 test('工具清单：含游戏操作与 get_notifications，不含登录流程与仅玩家 op', async () => {
   await withMcp({}, async (_game, client) => {
     const { tools } = await client.listTools();
@@ -219,6 +253,31 @@ test('工具清单：含游戏操作与 get_notifications，不含登录流程�
     const build = tools.find((tool) => tool.name === 'BUILD');
     const schema = build?.inputSchema as { properties?: Record<string, { enum?: string[] }> };
     assert.ok(schema?.properties?.kind?.enum?.includes('farm'), 'BUILD.kind 应是枚举');
+  });
+});
+
+test('GET_TILES：positions 与 visibility 原样透传（op=160）', async () => {
+  await withMcp({}, async (game, client) => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((tool) => tool.name === 'GET_TILES');
+    assert.match(tool?.description ?? '', /visibility/);
+
+    const positions = [{ x: 999, y: 0 }, { x: 1, y: 2 }];
+    const response = {
+      size: 1000, fogEnabled: true, tiles: [{ ...positions[1], fog: 'visible' }], visibility: [
+        { ...positions[0], status: 'hidden', hasTile: false, seenAt: null, scoutedAt: null, garrisonSource: 'unknown' },
+        { ...positions[1], status: 'visible', hasTile: true, seenAt: null, scoutedAt: null, garrisonSource: 'live' },
+      ],
+    };
+    game.responseData.set(160, response);
+    const result = await client.callTool({ name: 'GET_TILES', arguments: { positions, detail: true } });
+    assert.equal((result as { isError?: boolean }).isError ?? false, false, `调用应成功：${textOf(result)}`);
+    assert.deepEqual(JSON.parse(textOf(result)), response);
+
+    const request = game.requests.at(-1);
+    assert.equal(request?.op, 160, 'GET_TILES 帧序号应为 160');
+    assert.equal(request?.data?.detail, true);
+    assert.deepEqual(request?.data?.positions, positions, 'positions 的结构、数值与顺序应完全保留');
   });
 });
 
@@ -336,4 +395,21 @@ test('SLG_TOKEN 缺失：非零退出并在 stderr 给出清晰指引', () => {
   });
   assert.notEqual(run.status, 0, '应非零退出');
   assert.ok((run.stderr ?? '').includes('SLG_TOKEN'), `stderr 应提示 SLG_TOKEN：${run.stderr}`);
+});
+
+test('额度快照随工具结果透传，原有成功正文和限速提示仍可读', async () => {
+  await withMcp({}, async (game, client) => {
+    game.quotaMode = true;
+    const call = () => client.callTool({ name: 'BUILD', arguments: { kind: 'farm' } });
+    const rateLimit = { windowMs: 60000, total: { limit: 2000, remaining: 0, nextRefillInMs: 1234 } };
+    const ok = await call();
+    assert.deepEqual(JSON.parse(textOf(ok)), { city: '主城' });
+    assert.deepEqual(ok.structuredContent, { rateLimit });
+    const denied = await call();
+    assert.equal(denied.isError, true);
+    assert.match(textOf(denied), /retryAfterMs=1300/);
+    assert.deepEqual(denied.structuredContent, {
+      rateLimit: { ...rateLimit, limitedBy: 'total' }, retryAfterMs: 1300,
+    });
+  });
 });

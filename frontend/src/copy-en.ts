@@ -41,7 +41,7 @@ export const BUILDING_DESC_EN = {
   warehouse:
     'Provides plunder protection by level: total protection 4000 × level, split evenly across Food/Wood/Stone/Iron at 1000 × level each. It does not change the storage cap. Plundering player cities arrives in a later phase.',
   wall:
-    'Provides a city defense bonus: +5% per level for levels 1–10 and +2% per level for levels 11–20 (placeholder values, 70% at level 20). Delivered with the city status.',
+    'Base wall damage reduction increases by 5 percentage points per level through level 10, by 2 through level 20, and by 1 through level 25 in Luoyang. Against player raids and conquests, levels 11–20 add 1.5 points each, leaving walls at level 20 and above 5 points below their baseline. Defense research and famous-city bonuses still apply.',
   parade_ground: "Limits how many of this city's troops can be out at the same time: see the building effect line.",
   beacon: 'Earlier attack warnings and clearer enemy intel: see the building effect line.',
   post_station: 'Speeds up troop transfers and transport between your own cities: see the building effect line.',
@@ -169,6 +169,13 @@ export const TOPBAR_EN = {
   cancelShieldConfirmTitle: 'End Truce Shield early?',
   cancelShieldConfirmBody: 'Others can attack you again right away, and you can march against players. This week’s free use is not refunded, and you cannot enable it again this week.',
   cancelShieldConfirmSubmit: 'Confirm End',
+  itemTruceLeft: (left: string) => `Truce Card · ${left} left`,
+  itemTruceHint: 'City Truce Card active: blocks player attacks / scouts / offensive stratagems only (NPCs & factions are not blocked)',
+  itemTruceCooldownHint: (left: string) => `Truce Card cooldown · ${left} left (24h account-wide)`,
+  cancelItemTruceButton: 'End Truce Card',
+  cancelItemTruceHint: 'End this city’s Truce Card early: card and account cooldown are not refunded',
+  cancelItemTruceConfirmTitle: 'End City Truce Card early?',
+  cancelItemTruceConfirmBody: 'Other players can immediately attack or scout this city again. The card is not refunded, and the 24-hour account cooldown will not be shortened.',
   // 仓库快满提醒：≥80% 的资源警示行与悬浮提示（金币不参与，与离线日报同口径）
   storageFullLine: (detail: string) => `⚠ Storage almost full: ${detail}, production beyond the cap will be wasted`,
   storageFullItem: (label: string, percent: number, cap: number) =>
@@ -193,7 +200,6 @@ export const TOPBAR_EN = {
   capitalLine1: (next: string, former: string) => `${next} becomes the capital, and ${former} becomes a branch city.`,
   capitalLine2: 'The capital cannot be occupied, only plundered; the former capital, now a branch city, can be occupied by others.',
   capitalLine3: (at: string) => `No further swap is allowed within 24 hours of setting a capital (next swap available after ${at}).`,
-  capitalLine4: (from: number, to: number, count: number) => `The branch quota changes from ${from} to ${to} (new capital's Government level ÷ 2); you currently have ${count} branch cities.`,
   capitalTime: (iso: string) =>
     new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
       .format(new Date(iso)),
@@ -202,10 +208,11 @@ export const TOPBAR_EN = {
   capitalBusy: 'Setting…',
   capitalFallback: 'Failed to set the capital, please try again later',
   capitalBlockedFamous: 'A famous city cannot be the capital (famous cities can always be occupied, so they can only be branch cities).',
+  capitalBlockedFixed:
+    'Fixed Cities keep their historical name and number, so they cannot become the capital (they must stay occupiable and can only be branch cities).',
   capitalBlockedCooldown: (at: string) => `No further swap is allowed within 24 hours of setting a capital; available again after ${at}.`,
   capitalBlockedAttack: 'Another player has troops heading to your cities or wilderness; set the capital after the attack ends.',
   capitalBlockedDurability: 'This branch city’s durability is below 100; a damaged city cannot become the capital. Try again once it recovers.',
-  capitalBlockedLimit: (limit: number, count: number) => `After the swap you would have ${count} branch cities, above the new capital's limit of ${limit} (Government level ÷ 2). Upgrade that city's Government or abandon a branch city first.`,
   capitalNoCapital: 'The selected city is already the capital.',
   renameBusy: 'Renaming…',
   self: 'You',
@@ -265,7 +272,7 @@ export const BUILDING_MODAL_EN = {
   productionLine: (resourceLabel: string, rate: number) => `+${rate}/h ${resourceLabel}`,
   populationLine: (current: number, cap: number, growthPerHour: number) => `Pop ${current}/${cap} · +${growthPerHour}/h`,
   // 城墙效果行：守城防御加成
-  defenseLine: (bonus: number) => `City defense bonus +${bonus}%`,
+  defenseLine: (bonus: number) => `Baseline wall damage reduction ${bonus}%`,
   // 军营效果行：当前等级已解锁的兵种数
   barracksLine: (unlocked: number, total: number) => `Recruitable troop types ${unlocked}/${total}`,
   // 仓库效果行：防掠夺保护量（总量 + 单资源）
@@ -299,7 +306,7 @@ export const BUILDING_MODAL_EN = {
 export const RECRUIT_PANEL_EN = {
   title: 'Barracks & Garrison',
   // 头部摘要：城墙提供的守城防御加成
-  defenseMeta: (bonus: number) => `City defense bonus +${bonus}%`,
+  defenseMeta: (bonus: number) => `Baseline wall damage reduction ${bonus}%`,
   armyLabel: 'City garrison',
   armyEmpty: 'No garrison yet',
   queueLabel: 'Recruit Queue',

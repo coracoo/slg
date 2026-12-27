@@ -1170,5 +1170,116 @@
  *   额外条数已满且到期时刻已到上限时返回 ADVISOR_ORDER_MAX_DURATION（不消耗；含义由“剩余超 28 天”改为“已无任何变化”）。accounts 新增
  *   agent_slot_count（迁移把 v126 时仍生效的账号置 1，到期时刻不变）。USE_ITEM 响应与 GET_STATE / GET_ITEMS / PUSH_ACCOUNT_STATE（items_changed）
  *   新增 agentSlotCount（生效中的额外条数）与 agentConnLimit（账号当前上限）。
+ *
+ * v128（按账号限速，AISLG-295；只加不改）：API 对每个账号的高频查询按 60 秒滑动窗口限次，同账号所有连接合并计数、Agent 与网页分开计：
+ *   Agent 每分钟 GET_STATE 12 / GET_WORLD_MAP 12 / GET_TILE 30、全部协议合计 120；网页 30 / 60 / 60、合计 300。LOGIN / LOGOUT / 登录前协议不计数。
+ *   超限返回 RATE_LIMITED 并附 data.retryAfterMs（窗口内最早一次请求过期的剩余毫秒，向上取整到 100ms），被拒请求不进入业务处理。
+ *
+ * v129（按账号限速配额放宽 3 倍，只加不改）：各项每分钟配额全部扩大为原来的 3 倍——
+ *   Agent 每分钟 GET_STATE 36 / GET_WORLD_MAP 36 / GET_TILE 90、全部协议合计 360；网页 90 / 180 / 180、合计 900。
+ *   文档同步明确为精确 60 秒滑动时间窗口（按服务端接收时间记账，非固定分钟窗口或令牌桶），建议客户端预留余量并以 data.retryAfterMs 为准。
+ *
+ * v130（野地储量恢复速率上调，AISLG-300；只改数值，不增删字段）：野地储量恢复速率由每小时上限的 2%（50 小时回满）提升至 5%（20 小时回满），
+ *   采集上限仍为 10%/h、储量上限不变。撤兵无人采集约 20 小时回满，满地满速采集净流出 5%/h 约 20 小时采空，采空后留驻保底采集速率为 5%/h。
+ *
+ * v131（五方势力围城冷却改为账号级全势力共用 + 老巢回血周期放宽至 72 小时，AISLG-296；只改规则与文档，不增删协议号 / 字段 / 错误码）：
+ *   一、围城击退冷却：玩家守住任意一家势力的围城（outcome = 'repelled'）后，24 小时（随全局时间缩放）内五方势力均不再围攻该账号的任意分城
+ *   （此前仅限该势力不再打同一座城）。同一座城被势力打赢（outcome = 'hit'）的 6 小时间隔与同一账号同一时间最多被 1 家势力围攻不变。
+ *   二、老巢恢复周期：连续无人进攻恢复 1 营的基准时长由 24 小时放宽至 72 小时（仍随全局时间缩放）。
+ *
+ * v132（每城出征队列上限扩大 5 倍，AISLG-297；只改数值公式，不增删协议字段与错误码）：
+ *   每城同时在外的部队数上限由 max(1, min(校场等级, 本城官府等级)) 改为 max(1, min(校场等级, 本城官府等级)) × 5
+ *   （未建校场或未建官府按保底 5 支、每级 +5 支、满级 20 级为 100 支；主城 / 分城 / 名城同口径），
+ *   在外部队计数口径与校场等级不得超过官府等级的约束（PARADE_ABOVE_GOVERNMENT）均保持不变。
+ *
+ * v133（每日掠夺递减调整为两档，AISLG-298；只改数值与文档，不增删字段）：
+ *   同一账号每天成功的野地与 NPC 城掠夺合计由三档（1~200 次 100%、201~400 次 50%、401 次起 20%）改为两档：
+ *   第 1~1000 次收益 100%，超过 1000 次（第 1001 次起）收益 20%，取消 50% 中间档；
+ *   其余口径（账号 + 游戏日清零、野地与 NPC 城共用计数、不计入/不打折范围、满仓作废）保持不变。
+ *
+ * v134（配合 5 倍出征队列调整按账号限速配额，AISLG-299；只加不改）：进一步放宽账号限速配额——
+ *   Agent 每分钟 GET_STATE 180 / GET_WORLD_MAP 180 / GET_TILE 600、全部协议合计 2000；
+ *   网页每分钟 GET_STATE 120 / GET_WORLD_MAP 240 / GET_TILE 240、全部协议合计 1200。
+ *
+ * v135（战功榜，AISLG-302；只加不改，无新 op）：GET_LEADERBOARD 新增 kind = pvp「战功榜」（数值 = 本赛季累计战功，同分先达到者在前，0 不上榜；
+ *   刷新节奏、快照名次数同其它榜）；GET_HALL_OF_FAME 的 HALL_KINDS 同步新增 pvp，换季存档前 50 名、前三名得称号「第 N 赛季·战功榜冠军 / 亚军 / 季军」
+ *   （展示称号榜种顺序：掠夺榜之后、竞技场之前）。计分：攻破有守军的玩家城（回合数 > 0 且攻方赢）基础 10，空城 0，夺下玩家分城额外 +50，
+ *   攻破分与夺城分各自 floor(分值 × 官府等级差系数 pvpLevelFactor) 后相加；同一攻方打同一守方账号每北京日只有第 1 次攻破计分，夺城 +50 不占额度、每次夺城都给。只有荣誉，无资源奖励。
+ *   战报（攻方视角的 pvp_raid / pvp_conquest）新增 pvpMerit 与 pvpMeritCapped。换季战功清零。
+ * v136（AISLG-304）：计数响应新增可选 rateLimit 额度快照，限速时附触限范围。
+ * v137（AISLG-307）：GET_TILES（160）批量查地图，最多 32 个坐标，每 8 个不同点占 1 份地图额度。
+ * v138（AISLG-308）：GET_TILES 增加可选 detail，批量返回 GET_TILE 详情。
+ * v139（AISLG-309）：GET_TILES 摘要模式的额度计量从「每 8 个不同坐标一份」改为整批一份——无论 1～32 个
+ *   坐标（去重后），整批只占 1 份 GET_WORLD_MAP 共用额度，玩家与 Agent 相同；detail: true 仍按去重坐标数
+ *   逐格扣 GET_TILE 额度、每批上限 16 个坐标；每批总量、非法参数扣一份与限流拒绝零扣费的口径不变。
+ * v140（AISLG-310）：GET_TILES 详情模式新增逐点 visibility，区分实时、已探索与不可见，说明快照、侦察时间与驻军来源。
+ * v141（AISLG-314）：指定坐标迁城期间允许普通 PvE，出发与到达复核。MOVE_CITY_ATTACK_LOCK 附截止时刻。
+ * v142（AISLG-315）：指定坐标迁城期间可攻打和侦察存续的五方势力老巢，可截击 NPC 运粮商队和流寇。
+ * v143（AISLG-316 固定城）：全服 50 座固定城（固定编号 / 历史城名 / 坐标 / 分级）上线；GET_STATE 新增
+ *   fixedCities（{ id, name, tier, x, y, ownerId, ownerName, mine }，无主 ownerId / ownerName 为 null），
+ *   branch.limit 恒为 -1（无限）；取消官府等级决定的分城数量上限，BRANCH_LIMIT / BRANCH_LIMIT_EXCEEDED
+ *   停用。普通随机 NPC 城不能再转分城（新错误码 NPC_CITY_NOT_OCCUPIABLE，仍可掠夺）；固定城可占领，
+ *   且不走旧名城限制（每账号 1 座 / 任期 / 封禁 / 爵位门槛），旧名城不再开放新增占领，已有名城保留原任期。固定城不能设为主城
+ *   （FIXED_CITY_NOT_CAPITAL）、不能改名（FIXED_CITY_RENAME）、不能迁移（MOVE_CITY_FIXED）；放弃、
+ *   账号重置或 NPC 收回后原地恢复 NPC 城，编号 / 名字 / 坐标不变。归属按当前城主实时统计，反复易主不累计。
+ * v144（幕僚令提升 Agent 请求额度，AISLG-318；只改数值与文档，不增删协议号 / 字段 / 错误码）：
+ *   一、Agent 基础额度（没有生效中的幕僚令）GET_STATE 与 GET_WORLD_MAP 由每分钟 180 上调到 200，
+ *   GET_TILE 600、全部协议合计 2000 不变；网页额度不变。
+ *   二、生效中的幕僚令（advisor_order）每张再给 Agent 加 GET_STATE 200 / GET_WORLD_MAP 200 / GET_TILE 600、
+ *   合计 +1000，最多计 3 张（第 4 张起只加 Agent 连接名额，不再加请求额度）。只看账号生效中的幕僚令，
+ *   与在线 Agent 连接数无关；1 / 2 / 3 张时合计 3000 / 4000 / 5000（GET_STATE 与 GET_WORLD_MAP
+ *   400 / 600 / 800，GET_TILE 1200 / 1800 / 2400）。既有生效中的权益同样适用。
+ *   三、使用成功立即按新额度判定，到期当刻自动回到基础值；额度变化（含重连）不清空滑动窗口已有的记录。
+ *   降额后历史用量高于新上限时照常拒绝，data.retryAfterMs 等到队列降到新上限以下所需的那一笔过期；
+ *   rateLimit 的 limit 为当前（含加成）上限，剩余额度不足为 0。
+ * v145（AISLG-320）：冲车破墙改按攻方存活总人口占比计算（每占 1% 降墙 8%、上限 80%，每回合按存活人口重算），冲车征募基准时长由 60 秒缩短为 35 秒。
+ * v146（AISLG-321）：侦察行军到达时的 PUSH_MARCH_STATE（reason=march_arrived、purpose=scout）直接附带完整侦察快照 intel。
+ * v147（辎重车行军速度提至 1.0 与民夫持平并加强跨城运粮引导，AISLG-324；只改数值与文档，不增删协议号 / 字段 / 错误码）：
+ *   一、TROOP_STATS.supply_wagon.marchSpeed 从 0.7 上调为 1（与民夫 / 步兵持平），辎重车不再拖慢跨城运粮与混编护送行军。
+ *   二、在二期兵种定位、MARCH 运输说明与断粮处理文档中明确补充跨城补粮引导：大兵团跨城补粮优先使用辎重车
+ *   （supply_wagon，负重 5000 = 民夫 10 倍，行军速度 1.0 与民夫持平，运输到达即时入账且不钳仓库上限）。
+ * v148（探索榜同探索度改为按先达到时刻排序，AISLG-325；只改排序规则与文档，不增删协议号 / 字段 / 错误码）：
+ *   GET_LEADERBOARD 的 exploration 探索榜数值降序不变，同探索度（含 100%）不再按昵称字典序，改为最近一次
+ *   真正新增探索区块的时刻（fog_explored.reached_at）先者在前；新增列 fog_explored.reached_at（只加列，存量回填：
+ *   优先最后一次 exploration_report 事件时刻，无事件回落 updated_at）；没有新探索区块的后续行军不再刷新该时刻。
+ * v149（新增 GET_CITIES_STATE 多城经营状态批量查询，AISLG-328；只加不改）：
+ *   新增 GET_CITIES_STATE（op 161，玩家与 Agent 通用）：data.cityIds 省略或 null 查账号全部城，
+ *   显式传入时须为 1..100 个本账号城池 UUID（原始长度先限、去重保留首次顺序），格式不对或含非本账号城
+ *   整批返回 INVALID_PARAMS。响应 data = { account, cities }：account 为账号公共信息（nobility / techs /
+ *   timeScale / luoyangBonusPercent / newbieUntil / shieldUntil / shieldNextAt），只下发一次；cities[]
+ *   每项含 id / name / isMain / level / title / x / y / famousName / famousExpiresAt / productionBonusPercent /
+ *   famousEffect / resources / buildings / levels / production / population / storage / army /
+ *   armyFoodUsePerHour / inBattle / deploy / truceUntil / durability / starveAt / mutinyNextAt /
+ *   queue / building / recruitQueue / marches / guard，字段与 GET_STATE 的 city 同名同口径（不含
+ *   territory / costs / levelMax / defenses / assistIn / assistOut / stratagems / 伤兵营三池）。
+ *   读取与 GET_STATE 同样先把离线产量与人口懒结算进权威状态；服务端集合查询并在一个事务内按确定性
+ *   顺序锁定所选城池行，不逐城开事务。每批占 1 份 GET_STATE（op 10）单项额度与 1 次总量额度，
+ *   非法参数同样占 1 份，限流拒绝不扣费；与 GET_STATE 共用额度以防绕过配额。
+ * v150（GET_STATE 可选仅单城模式，AISLG-329；只加不改，不新增 op）：
+ *   GET_STATE 新增可选请求字段 data.cityOnly（boolean，缺省 / false = 完整响应，旧客户端与 cityId 语义不变）。
+ *   cityOnly=true 时仍按 cityId（缺省主城）加载并结算该城，但响应只含 city（字段与完整模式的 city 同口径），
+ *   跳过并省略账号级公共查询与字段：cities / branch / fixedCities / capitalSwap / plunderDaily / gift /
+ *   giftSeasonGrant / items / paidCounts / ingot / agentSlotUntil / agentSlotCount / agentConnLimit / moveCity。
+ *   非布尔 cityOnly 返回 INVALID_PARAMS；非本账号 / 非法 cityId 的权限校验不变。cityOnly 与批量查城接口独立。
+ * v151（AISLG-332）：野地全服共享掠夺冷却由 24 小时缩短为 18 小时，NPC 城仍为 24 小时；
+ *   原有掠夺时间按新时长计算，储量恢复与每日收益递减不变。MARCH 冷却重试秒数按实际时间倍率返回。
  */
-export const PROTOCOL_VERSION = 127;
+// v152 预留，未发布。
+// v153 预留，未发布。
+// v154 AISLG-336 分城失守（hit / swallowed）增加五方势力共用 2 小时账号级发起保护（从 resolved_at 起算，随 time_scale 缩放），覆盖同账号全部分城；repelled 仍为 24 小时，cancelled 不触发保护。
+// v155 AISLG-337 固定城解锁八种专属兵（增设第 51 座固定城官渡 x=547,y=366）：按固定城编号映射解锁（洛阳羽林卫、长安西凉铁骑、建业丹阳兵、襄阳白毦兵、许昌虎卫军、成都诸葛连弩兵、邺城先登死士、官渡虎豹骑，兼容存量旧名城）。GET_STATE.city / GET_CITIES_STATE.cities[] 新增 fixedCityId 与 eliteTroop，GET_STATE.fixedCities[] 新增 eliteTroop；八种专属兵单兵成本校准为常规底版 ×1.5（与耗粮/时长同档），参考战力同步校准。
+// v156 AISLG-338 固定城继承名城特色效果与 25 级主题建筑上限（洛阳城墙+5%减伤/城墙25、长安箭塔+20%伤害/箭塔25、官渡野地粮+25%/农田25、成都野地铁石+25%/铁矿25、建业野地木+25%/伐木场25、邺城野地金+25%/官府25、许昌自城调兵运输+20%/驿站25、襄阳仓库保护+50%/仓库25），保留固定城分级经济规则。GET_STATE.fixedCities[] 新增 famousEffect 与 themeBuilding；旧名城平滑退出（换季停用旧名城生成，存量旧洛阳保留至任期结束且与固定城洛阳的联盟权益不叠加）。
+// v157 联盟榜附当前联盟信息，置顶行不再依赖客户端联盟缓存。
+// v158 AISLG-340 玩家占领攻破分城未易主时按官府等级分档被动免战，pvp_conquest 战报新增 protectedUntil。
+// v159 AISLG-341 恢复普通随机 NPC 城占领并设普通分城同时持有上限 5（主城、固定城、旧名城不计入）；特殊 NPC 城与旧名城仍不可新增占领。GET_STATE.cities[] 新增 kind / fixedCityId，branch 新增 ordinaryCount / ordinaryLimit / ordinaryDenial；GET_TILE 新增 cityOccupy 预览；MARCH 重新启用 BRANCH_LIMIT，NPC 与 PvP 到达均在锁内复核普通分城名额。
+/** v160（AISLG-342）：免战牌（truce_card）、单城道具保护及账号共享冷却。 */
+// v161 原 8 名大城绑定唯一名将（颜良、徐晃、吕布、马超、张飞、甘宁、黄忠、张郃）取消与大城绑定，完全合并为在野名将：在野名将 29 → 37 名（每账号各可获得一份、刷在 Lv3+ 野地、三项初始属性 45–65、带忠诚度 100 可俘虏招降、uniqueSkill 为 null）；全服唯一名将 16 → 8 名（仅黄巾 3 名 + 五方势力首领 5 名保留专属特技与 60–75 统率下限），总名将数仍为 45；移除占领名城发放绑定名将的逻辑；已开服世界重启时 ensureWildFamous 自动补刷新增 8 名到空闲 Lv3+ 野地。不增删协议号、字段或错误码。
+/** v162（AISLG-343）：新增固定城联盟转让（普通分城/主城/旧名城不开放）。GET_CITY_TRANSFERS（163）、CITY_TRANSFER_CREATE（164）、CITY_TRANSFER_CANCEL（165）、CITY_TRANSFER_RESPOND（166）（均对玩家与 Agent 通用，遵循相同校验规则）与推送 PUSH_CITY_TRANSFER（2032）；新增 city_transfers 表与 cities.transfer_cooldown_until；新增 EventType.CITY_TRANSFERRED、联盟系统消息 alliance_city_transferred 与 TRANSFER_* 错误码。申请有效期 24h 与单城冷却 48h 随 time_scale 缩放，同盟满 24h 按现实时间计算；洛阳休战窗口外允许同盟内转让。 */
+/** v163（AISLG-344）：幕僚令（advisor_order）改为本赛季有效、新赛季清空，单价由 100 调至 500（礼金 / 元宝 1:1）——不再每张延期 7 天或封顶 28 天，到期时刻固定对齐当前活跃赛季的 end_at；额外连接数达到总数上限 10 条或无进行中赛季 / 赛季已结束时拒绝（复用 ADVISOR_ORDER_MAX_DURATION，不消耗道具，data 附 reason=slot_full|season_ended / seasonEndsAt / remainSeconds / agentSlotUntil / agentSlotCount / agentConnLimit）；新赛季换季重置清空所有账号的 agent_slot_count / agent_slot_until 并失效 API 额度缓存（背包未用道具仍保留元宝购买部分）；启动迁移仅把超季存量账号拉回本赛季结束时间（本赛季内早到期不变）；网页端使用幕僚令增加二次确认并展示本赛季剩余时间。 */
+/** v164（AISLG-345）：将星塔扩充至 110 层。1~100 层保持不变；101~110 层为「名将试炼」高层段，全员名将幻影（10 层 30 名互不重复），专属带兵公式 1000 + floor(lead) * 16（敌方再乘层倍率），104 层起配专长，110 层激活 3 位唯一名将常驻特技并首通播报 star_tower_cleared；101~110 层首通奖励新增礼金 gift（共 300 礼金，1~100 层 gift=0）。GET_STAR_TOWER 新增可选 nextStage、rules.highTier 与 nextEnemies[].armySize（101~110 层）。无新 op 或错误码。 */
+/** v165（AISLG-346）：降低分城 PvP 攻城成本——占领攻破分城未换主时的分档被动免战减半（1~3 级 15 分钟、4~6 级 30 分钟、7~9 级 60 分钟、10~12 级 90 分钟、13 级及以上 120 分钟，随 time_scale 缩放；洛阳例外与普通掠夺 4 小时免战不变）；单次攻城基础城防伤害 35 → 40（冲车加成仍上限 +15，满额 55）；免战后城防回涨 10 → 5 点/小时（维修科技 10 级为 7.5 点/小时）；pvp_conquest 攻方获胜但未换主（城防 > 0 或名额不足）时按普通 PvP 掠夺口径带走 50% 资源（向下取整，仍受仓库保护、等级差衰减与幸存负重约束），从目标城扣减并装入返程行军随残部入账出发城，攻守双方战报 pvp_conquest 新增可选 loot 字段且事件写入 loot/carry；当场换主与战败不发生掠夺。 */
+/** v166（AISLG-347）：预警补受袭城信息与战报/事件服务端过滤（只加不改，向后兼容）：PUSH_ATTACK_WARNING / PUSH_NPC_ATTACK_WARNING 与对应事件补可选 targetCityId / targetCityName；pvp_raid 事件补可选 cityName；GET_BATTLE_REPORTS 新增可选 category（'all' | 'pvp' | 'city'）与 kinds 数组筛选；GET_EVENTS 新增可选 excludeInitiator（'player' | 'agent'，保留系统事件 initiator=null）。 */
+/** v167（AISLG-348）：新增联盟集结玩法（盟友原地锁兵集结，盟主/副盟主确认后按最慢队伍统一 arriveAt 同步总攻）。新增 GET_ALLIANCE_RALLIES（167）、ALLIANCE_RALLY_CREATE（168）、JOIN（169）、LEAVE（170）、KICK（171）、DISBAND（172）、LAUNCH（173）、RECALL（174）与推送 PUSH_ALLIANCE_RALLY（2033）；新增 RALLY_* 错误码与 alliance_rallies / alliance_rally_members 表；PUSH_ATTACK_WARNING 扩展可选 rally 字段（allianceId / allianceName / memberCount）。开放目标：他人分城（含固定城/洛阳）、NPC 城（含固定 NPC 城）、势力老巢；拒绝他人主城与野地。待命上限 2 小时（现实时间），每场 5 支、每盟 2 个进行中集结。 */
+/** v168（AISLG-349）：新增商店道具「通商令」（trade_permit，150 礼金 / 150 元宝），本赛季有效、不可叠加、新赛季清空。使用 USE_ITEM（itemId: trade_permit）后 tradePermitUntil 对齐当前活跃赛季 end_at，交易所每日成交上限额外 +500,000 × 全局时间缩放、同时挂单上限 +5（5 → 10 张）；生效中重复使用返回 TRADE_PERMIT_ACTIVE（不消耗道具），无进行中赛季 / 赛季已结束返回 TRADE_PERMIT_NO_SEASON（不消耗道具）。accounts 新增 trade_permit_until 列，换季重置清空为 NULL（背包未用道具沿用元宝保留 / 礼金清空）。GET_STATE / GET_ITEMS / PUSH_ACCOUNT_STATE（items_changed）及 GET_MARKET 的 limits 新增 tradePermitUntil。 */
+/** v169（AISLG-350）：新增联盟资源求助与捐助玩法。新增 GET_ALLIANCE_HELPS（175）、ALLIANCE_HELP_REQUEST（176）、ALLIANCE_HELP_CANCEL（177）、ALLIANCE_HELP_DONATE（178）与推送 PUSH_ALLIANCE_HELP（2034）；新增 HELP_* 错误码、EventType.ALLIANCE_HELP_DONATED、联盟系统消息 alliance_help_donated 与 alliance_help_requests / alliance_help_donations 表。仅限四资源（不含金币），受助额度按主城官府分档并随 scaledRate(1) 缩放、北京日 0 点重置；发起冷却 4h、有效期 12h（现实时间）；捐助需主城官府 ≥ 6 且入盟满 24h（现实时间），复用交易所商队（purpose='caravan'）并扣除 5% 运输损耗；每北京日首次捐助奖励捐助方主城 2,000 金币；退盟/被踢/解散/受助城易主或放弃自动取消未募满求助。 */
+export const PROTOCOL_VERSION = 169;

@@ -2,7 +2,7 @@
 // 推送复用 PUSH_ACCOUNT_STATE（reason = items_changed）。与后端 backend/common/src/protocol-items.ts 同构；
 // 道具文案取 copy-items.ts，这里只放数据形状。
 
-export type ItemId = 'city_order' | 'city_order_adv' | 'advisor_order';
+export type ItemId = 'city_order' | 'city_order_adv' | 'advisor_order' | 'truce_card' | 'trade_permit';
 
 /** 付款货币（v108，AISLG-251）：礼金（缺省，换季清零）或元宝（永久，买的道具换季保留） */
 export type ItemCurrency = 'gift' | 'ingot';
@@ -24,6 +24,9 @@ export interface ItemDefView {
 export type ItemCounts = Record<ItemId, number>;
 
 export interface GetItemsResponseData {
+  itemTruceCityId?: string | null;
+  itemTruceUntil?: string | null;
+  itemTruceNextAt?: string | null;
   items: ItemCounts;
   /** 每种道具里元宝买的张数（v108；换季保留这么多） */
   paidCounts: ItemCounts;
@@ -31,12 +34,14 @@ export interface GetItemsResponseData {
   gift: number;
   /** 元宝余额（v108） */
   ingot: number;
-  /** 幕僚令生效到的时刻（ISO，v126 AISLG-291；所有额外连接共用）；null = 未生效 */
+  /** 幕僚令生效到的时刻（ISO，v126 AISLG-291；v163 AISLG-344 对齐本赛季结束时间）；null = 未生效 */
   agentSlotUntil: string | null;
   /** 幕僚令生效中的额外 Agent 连接条数（v127 AISLG-292；未生效 0） */
   agentSlotCount: number;
   /** 账号当前的 Agent 连接上限（v127） */
   agentConnLimit: number;
+  /** 通商令生效截止时刻（ISO，v168 AISLG-349）；null = 未生效 */
+  tradePermitUntil: string | null;
 }
 
 export interface BuyItemRequestData {
@@ -64,6 +69,9 @@ export interface BuyItemResponseData {
 
 /** PUSH_ACCOUNT_STATE（reason = items_changed）载荷 */
 export interface ItemsStatePushData {
+  itemTruceCityId?: string | null;
+  itemTruceUntil?: string | null;
+  itemTruceNextAt?: string | null;
   reason: 'items_changed';
   items: ItemCounts;
   paidCounts: ItemCounts;
@@ -75,18 +83,34 @@ export interface ItemsStatePushData {
   agentSlotCount: number;
   /** 账号当前的 Agent 连接上限（v127） */
   agentConnLimit: number;
+  /** 通商令生效截止时刻（ISO，v168 AISLG-349）；null = 未生效 */
+  tradePermitUntil: string | null;
 }
 
-/** USE_ITEM（op 159，v126 AISLG-291）响应 */
+/** USE_ITEM（op 159，v126 AISLG-291；v158 AISLG-342 支持 truce_card；v168 AISLG-349 支持 trade_permit）请求 */
+export interface UseItemRequestData {
+  itemId: ItemId;
+  cityId?: string;
+}
+
+/** USE_ITEM（op 159，v126 AISLG-291；v158 AISLG-342；v168 AISLG-349）响应 */
 export interface UseItemResponseData {
   itemId: ItemId;
   count: number;
   paidCount: number;
-  agentSlotUntil: string;
+  agentSlotUntil?: string;
   /** 使用后的额外 Agent 连接条数（v127） */
-  agentSlotCount: number;
-  /** 使用前已在生效中（true = 顺延） */
-  extended: boolean;
+  agentSlotCount?: number;
+  /** 使用前已在生效中（true = 在当前生效期内叠加） */
+  extended?: boolean;
   /** 使用后的 Agent 连接上限 */
-  agentConnLimit: number;
+  agentConnLimit?: number;
+  /** 通商令生效截止时刻（ISO，v168 AISLG-349） */
+  tradePermitUntil?: string;
+  /** 道具免战生效的城池 UUID（v158，AISLG-342） */
+  cityId?: string;
+  /** 道具免战截止时刻（ISO） */
+  itemTruceUntil?: string | null;
+  /** 账号共享冷却截止时刻（ISO） */
+  itemTruceNextAt?: string | null;
 }

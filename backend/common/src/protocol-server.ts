@@ -119,8 +119,9 @@ export function serverBroadcastCategory(type: string): ServerBroadcastCategory {
  * v50（AISLG-133）新增 model 模型榜：按 Agent 自报模型归类聚合（未声明 / 其他也是组），
  * 只统计最近 7 天 Agent 上线过的账号，排名 = 该模型实力前 10 名的平均战力。
  * v70（AISLG-185）新增 alliance 联盟榜：按联盟势力排名（成员不足 5 人不上榜），条目见 allianceEntries。
+ * v135（AISLG-302）新增 pvp 战功榜：本赛季累计战功（攻破有守军的玩家城 / 夺下玩家分城），同分先达到者在前，0 不上榜。
  */
-export const LEADERBOARD_KINDS = ['power', 'territory', 'plunder', 'model', 'alliance', 'nobility', 'exploration'] as const;
+export const LEADERBOARD_KINDS = ['power', 'territory', 'plunder', 'pvp', 'model', 'alliance', 'nobility', 'exploration'] as const;
 
 export type LeaderboardKind = (typeof LEADERBOARD_KINDS)[number];
 
@@ -175,6 +176,8 @@ export interface GetLeaderboardResponseData {
   modelEntries?: ModelLeaderboardEntryView[];
   /** 联盟榜条目（仅 kind=alliance 返回，v70），前 50 名，按 rank 升序 */
   allianceEntries?: AllianceLeaderboardEntryView[];
+  /** 仅联盟榜，未入盟为 null，未上榜仍返回当前联盟（v157） */
+  myAlliance?: { id: string; name: string; memberCount: number } | null;
 }
 
 /** 全服播报视图（GET_SERVER_BROADCASTS / PUSH_SERVER_BROADCAST 共用） */

@@ -10,6 +10,7 @@ import { DeployContext } from '../../state/deployContext';
 import { useGame } from '../../state/GameContext';
 import { useHeroPick } from '../../state/heroContext';
 import { interceptCandidates } from '../../state/interceptPlan';
+import { canOccupyNpc, fixedCityAt, isOwnFixedCity, mineFixedCityCount } from '../../state/fixedCities';
 import { useNow } from '../../state/useNow';
 import { tName } from '../../i18n/names';
 import { formatClock, formatDurationText } from '../../api/format';
@@ -20,6 +21,7 @@ import { ALLIANCE_COPY as ALLIANCE_COPY_ZH } from '../../copy-alliance';
 import { InterceptForm } from './forms/InterceptForm';
 import { MarchForm } from './forms/MarchForm';
 import { MarkForm } from './forms/MarkForm';
+import { RallyCreateForm } from './forms/RallyCreateForm';
 import { RecallForm } from './forms/RecallForm';
 import { ScoutForm } from './forms/ScoutForm';
 import { TransportForm } from './forms/TransportForm';
@@ -33,7 +35,7 @@ import { WatchtowerNote } from './WatchtowerNote';
 import { StratagemEntry } from '../stratagem/StratagemEntry';
 import { remainingSeconds } from '../stratagem/StratagemCityNote';
 
-type Act = 'plunder' | 'occupy' | 'scout' | 'clear' | 'intercept' | 'reinforce' | 'recall' | 'transfer' | 'transport' | 'mark' | 'assist' | 'stratagem';
+type Act = 'plunder' | 'occupy' | 'scout' | 'clear' | 'intercept' | 'reinforce' | 'recall' | 'transfer' | 'transport' | 'mark' | 'assist' | 'stratagem' | 'rally';
 
 /** 攻击类操作（AISLG-182 / F2）：目标是盟友时禁用，运输 / 增援 / 调兵 / 截击不受影响 */
 const ATTACK_ACTS: readonly Act[] = ['plunder', 'occupy', 'scout', 'clear'];
@@ -80,6 +82,7 @@ export function TargetPanel() {
   const { session, marchOrigin } = useGame();
   const { world, city } = session;
   const branch = session.cityList.branch;
+  const fixedCities = session.cityList.fixedCities;
   const plunderDaily = session.cityList.plunderDaily;
   const hero = useHeroPick();
   const selected = world.selected;
@@ -111,6 +114,13 @@ export function TargetPanel() {
   const unknownCell = detailRaw === null && inWindow && win !== null && !win.tiles.some((tile) => tile.x === x && tile.y === y);
   const detail = detailRaw ?? (unknownCell ? unknownDetailAt(x, y) : null);
   const isOwn = detail !== null && detail.owner !== null && detail.owner.accountId === accountId;
+  // 固定城池（AISLG-316）：本格是不是本季 50 座之一；普通随机 NPC 城独立计入分城名额
+  const fixed = fixedCityAt(fixedCities, x, y);
+  const fixedOwn = fixed !== null && isOwnFixedCity(fixed, accountId);
+  const fixedHolding = fixedCities.length > 0 ? { mine: mineFixedCityCount(fixedCities, accountId), total: fixedCities.length } : null;
+  // 旧名城与特殊 NPC 保留原限制；固定城及普通随机城可占。
+  const npcOccupiable = detail !== null && canOccupyNpc(detail.kind, detail.famous !== null, fixed, detail.cityOccupy?.kind === 'special' || !!detail.faction);
+  const plunderOnly = detail?.kind === 'npc_city' && !npcOccupiable;
   // 迁城选点（v91）：只有无归属、无营地的空野地才能迁入
   const isEmptyWilderness = !unknownCell && detail !== null && detail.x === x && detail.y === y && detail.kind === 'wilderness' && !detail.faction?.isLair && detail.owner === null && detail.camp === null;
   const isOwnCity = detail?.kind === 'city' && isOwn;
@@ -121,6 +131,21 @@ export function TargetPanel() {
     detail?.owner?.relation === 'ally' || detail?.owner?.relation === 'friendly' || detail?.owner?.ally === true;
   /** 有联盟才能打标记（AISLG-184 / F2） */
   const inAlliance = session.alliance.state?.alliance != null;
+  const isRallyManager =
+    session.alliance.state?.myRole === 'leader' || session.alliance.state?.myRole === 'vice';
+  const canRallyTarget =
+    isRallyManager &&
+    !unknownCell &&
+    !allyBlocked &&
+    detail !== null &&
+    ((detail.kind === 'city' && detail.owner !== null && !isOwn && detail.durability != null) ||
+      detail.kind === 'npc_city' ||
+      (detail.faction?.isLair && !detail.faction.destroyed));
+  const rallyAllowOccupy =
+    detail !== null &&
+    !detail.faction?.isLair &&
+    ((detail.kind === 'city' && detail.durability != null) ||
+      (detail.kind === 'npc_city' && npcOccupiable));
 
   const acts: Act[] = [];
   if (detail) {
@@ -128,7 +153,8 @@ export function TargetPanel() {
       acts.push('intercept');
     }
     if (detail.kind === 'npc_city') {
-      acts.push('plunder', 'occupy', 'scout');
+      // 普通城及固定城可占领，名额与资格在表单中显示
+      acts.push('plunder', ...(npcOccupiable ? (['occupy'] as const) : []), 'scout');
     } else if (detail.faction?.isLair) {
       // 老巢（AISLG-241）：只能进攻和侦察，废墟什么都不能做
       if (!detail.faction.destroyed) {
@@ -165,6 +191,9 @@ export function TargetPanel() {
     } else {
       acts.push('scout');
     }
+    if (canRallyTarget) {
+      acts.push('rally');
+    }
     if (inAlliance) {
       acts.push('mark');
     }
@@ -174,8 +203,9 @@ export function TargetPanel() {
   // v86（AISLG-211）：本城中了十面埋伏时派不出兵（服务端返回 CITY_AMBUSHED，这里先置灰并显示剩余）
   const ambushLeft = remainingSeconds(city.stratagems?.ambushedUntil ?? null, now);
   // v111（AISLG-259）：名城任期轮换——已有名城（每账号 1 座）与到期封禁都在占城前提示（权威判定在服务端）
+  // AISLG-316：固定城不走旧名城限制，不弹「已占名城」提示
   const famousLimitHint =
-    detail !== null && detail.kind !== 'wilderness' && branch !== null && branch.famousCount >= branch.famousLimit
+    detail !== null && (detail.cityOccupy?.kind === 'legacy' || detail.famousExpiresAt) && fixed === null && branch !== null && branch.famousCount >= branch.famousLimit
       ? CITY_COPY.famous.tenureLimitRow(branch.famousCount, branch.famousLimit)
       : null;
   const famousBannedUntil =
@@ -191,6 +221,7 @@ export function TargetPanel() {
     detail,
     origin: marchOrigin,
     branch,
+    fixed,
     plunderDaily,
     hero,
     now,
@@ -230,6 +261,9 @@ export function TargetPanel() {
           detail={detail}
           origin={marchOrigin}
           branch={branch}
+          fixed={fixed}
+          fixedOwn={fixedOwn}
+          fixedHolding={fixedHolding}
           now={now}
           mover={candidates[0]?.target.kind ?? null}
           isOwnCity={isOwnCity}
@@ -278,7 +312,7 @@ export function TargetPanel() {
                   <button
                     key={item}
                     type="button"
-                    role={`选中详情-操作-${item === 'mark' ? ALLIANCE_COPY_ZH.marks.formTitle : TARGET_COPY_ZH.actions[item]}`}
+                    role={`选中详情-操作-${item === 'mark' ? ALLIANCE_COPY_ZH.marks.formTitle : item === 'rally' ? ALLIANCE_COPY_ZH.rally.tabAction : TARGET_COPY_ZH.actions[item]}`}
                     aria-pressed={item === current}
                     disabled={blocked}
                     title={blocked ? ALLIANCE_COPY.ally.blockedShort : undefined}
@@ -289,7 +323,9 @@ export function TargetPanel() {
                   >
                     {item === 'mark'
                       ? ALLIANCE_COPY.marks.formTitle
-                      : item === 'plunder' && detail.faction?.isLair
+                      : item === 'rally'
+                        ? ALLIANCE_COPY.rally.tabAction
+                        : item === 'plunder' && detail.faction?.isLair
                         ? copy.EXTRA_MAP.faction.lairAttack
                         : TARGET_COPY.actions[item]}
                   </button>
@@ -299,6 +335,12 @@ export function TargetPanel() {
             {blockedNow ? (
               <p role="选中详情-盟友提示" className="text-[12px] leading-relaxed text-st-online">
                 {ALLIANCE_COPY.ally.blocked}
+              </p>
+            ) : null}
+            {/* 旧名城及特殊 NPC 仍只能掠夺 */}
+            {plunderOnly ? (
+              <p role="选中详情-普通NPC提示" className="text-[12px] leading-relaxed text-dim">
+                {copy.EXTRA_MAP.fixedCity.plunderOnly}
               </p>
             ) : null}
             {detail?.kind === 'city' && allyBlocked && detail.owner && !detail.owner.canAssist ? (
@@ -345,6 +387,21 @@ export function TargetPanel() {
             {!blockedNow && !ambushBlocked && current === 'intercept' ? <InterceptForm ctx={ctx} candidates={candidates} onPickCell={world.selectTile} /> : null}
             {!blockedNow && !ambushBlocked && current === 'transport' ? <TransportForm key={`${x},${y}`} ctx={ctx} /> : null}
             {!blockedNow && current === 'recall' ? <RecallForm key={`${x},${y}`} ctx={ctx} /> : null}
+            {!blockedNow && current === 'rally' ? (
+              <RallyCreateForm
+                key={`rally-${x},${y}`}
+                x={x}
+                y={y}
+                allowOccupy={rallyAllowOccupy}
+                cities={session.cityList.cities}
+                defaultCityId={city.id}
+                rallies={session.allianceRallies}
+                onCreated={() => {
+                  session.allianceRallies.setOpenOnTab(true);
+                  session.alliance.openPanel();
+                }}
+              />
+            ) : null}
             {!blockedNow && current === 'mark' ? (
               <MarkForm
                 key={`${x},${y}`}

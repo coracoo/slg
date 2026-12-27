@@ -14,7 +14,7 @@
 import pg from 'pg';
 import { EventType, type Resources, type TroopKind } from '../../common/src/protocol';
 import { insertEvent } from '../../common/src/events';
-import { armyPower, resolveBattle, wallDefensePercent } from '../../common/src/battle';
+import { armyPower, pvpWallDefensePercent, resolveBattle } from '../../common/src/battle';
 import { armyCarryCapacity } from '../../common/src/troops';
 import { carryingPercent, combatTechBonus, defenseExtraPercent } from '../../common/src/tech';
 import { loadTechLevels } from '../../common/src/tech-db';
@@ -57,6 +57,7 @@ import { isLuoyangName, luoyangWindowOpen } from '../../common/src/luoyang';
 import { recordPoolTroops } from '../../common/src/troop-pools-db';
 import { lootFirePercentOf } from '../../common/src/stratagem-db';
 import { captureAfterPvpBattle } from './pvp-capture';
+import { recordPvpMerit } from './pvp-merit-record';
 
 /** 事务内统一时间源 */
 async function dbNow(client: pg.PoolClient): Promise<Date> {
@@ -85,7 +86,8 @@ export async function resolvePvpPlunderArrival(
   const now = await dbNow(client);
   const cityRes = await client.query(
     `SELECT c.id, c.account_id, c.truce_until, c.gold, c.wood, c.food, c.stone, c.iron,
-            a.username, a.newbie_until, a.self_truce_until
+            a.username, a.newbie_until, a.self_truce_until,
+            CASE WHEN a.item_truce_city_id = c.id THEN a.item_truce_until END AS item_truce_until
      FROM cities c JOIN accounts a ON a.id = c.account_id
      WHERE c.id = $1 AND c.x = $2 AND c.y = $3`,
     [tile.owner_city_id, tile.x, tile.y],
@@ -94,7 +96,7 @@ export async function resolvePvpPlunderArrival(
     | {
         id: string; account_id: string; truce_until: Date | null; famous_name: string | null;
         gold: number; wood: number; food: number; stone: number; iron: number;
-        username: string; newbie_until: Date | null; self_truce_until: Date | null;
+        username: string; newbie_until: Date | null; self_truce_until: Date | null; item_truce_until: Date | null;
       }
     | undefined;
   if (!city || city.account_id === march.account_id) {
@@ -118,6 +120,10 @@ export async function resolvePvpPlunderArrival(
     await abortProtected(client, march, troops, settled, notifies, 'NEWBIE_PROTECTED', city.newbie_until);
     return;
   }
+  if (city.item_truce_until && city.item_truce_until > now) {
+    await abortProtected(client, march, troops, settled, notifies, 'TARGET_IN_TRUCE', city.item_truce_until);
+    return;
+  }
   if (luoyang && city.self_truce_until && city.self_truce_until > now) {
     await abortProtected(client, march, troops, settled, notifies, 'TARGET_IN_TRUCE', city.self_truce_until);
     return;
@@ -136,7 +142,7 @@ export async function resolvePvpPlunderArrival(
   const garrison = setup.hostArmy;
   // v62（AISLG-166）：守方名城（洛阳）城墙额外减伤、长安箭塔伤害，效果跟着被攻城走
   const famousName = await loadFamousName(client, city.id);
-  const wall = wallDefensePercent(levels.wall ?? 0, (await defenseBonusOfDefender(client, city.account_id)) + famousWallExtraPercent(famousName));
+  const wall = pvpWallDefensePercent(levels.wall ?? 0, (await defenseBonusOfDefender(client, city.account_id)) + famousWallExtraPercent(famousName));
   const guard = await loadCityGuard(client, city.id);
   const garrisonTotal = Object.values(garrison).reduce((sum, n) => sum + (n ?? 0), 0);
   const guardBonus = battleBonusOf(guard, setup.hostUnits);
@@ -250,6 +256,7 @@ export async function resolvePvpPlunderArrival(
       initiator: null,
       detail: {
         x: tile.x, y: tile.y, target: 'city',
+        cityName: targetCityName,
         outcome: 'repelled',
         attacker: { username: attackerNaming?.username ?? null, cityId: march.from_city_id, cityName: attackerNaming?.cityName ?? null },
         losses: result.defender.losses,
@@ -303,6 +310,12 @@ export async function resolvePvpPlunderArrival(
     wasted = split.wasted;
   }
   await patchBattleReportLoot(client, attackerReportId, { lootPercent: 100, wasted });
+  // v129（AISLG-302）：战功榜——有守军（回合数 > 0）才计分；本条不占领，不含夺城加成
+  await recordPvpMerit(client, {
+    attackerAccountId: march.account_id, defenderAccountId: city.account_id,
+    attackerCityId: march.from_city_id, defenderCityId: city.id,
+    rounds: result.rounds, captured: false, attackerReportId, now,
+  });
   // 累计掠夺台账（排行榜「比掠夺」）：四资源合计（金不计），玩家互掠同样计入
   await client.query(`UPDATE accounts SET plunder_total = plunder_total + $2 WHERE id = $1`, [
     march.account_id,
@@ -335,6 +348,7 @@ export async function resolvePvpPlunderArrival(
     initiator: null,
     detail: {
       x: tile.x, y: tile.y, target: 'city',
+      cityName: targetCityName,
       outcome: 'garrison_lost',
       attacker: { username: attackerNaming?.username ?? null, cityId: march.from_city_id, cityName: attackerNaming?.cityName ?? null },
       loot,
@@ -369,7 +383,7 @@ async function abortProtected(
   notifies.push({ reason: 'march_resolved', accountId: march.account_id, marchId: march.id });
 }
 
-/** 守方的城墙减伤（城墙等级 + 城防科技） */
+/** 守方城防科技提供的额外减伤百分点 */
 async function defenseBonusOfDefender(client: pg.PoolClient, accountId: string): Promise<number> {
   return defenseExtraPercent(await loadTechLevels(client, accountId));
 }

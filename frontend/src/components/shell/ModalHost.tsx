@@ -12,6 +12,7 @@ import { AnnouncementModal } from '../announcement/AnnouncementModal';
 import { AllianceModal } from '../alliance/AllianceModal';
 import { StrongRemindModal } from '../announcement/StrongRemindModal';
 import { NpcWarningModal } from '../NpcWarningModal';
+import { resolveWarningCity } from '../warningTarget';
 import { SeasonWarningModal } from '../season/SeasonWarningModal';
 import { OfflineReportModal } from '../OfflineReportModal';
 import { YellowTurbanModal } from '../YellowTurbanModal';
@@ -78,10 +79,16 @@ export function ModalHost(props: ModalHostProps) {
       {warning ? (
         <NpcWarningModal
           warning={warning}
+          cities={session.cityList.cities}
           onDismiss={dismiss}
           onReinforce={() => {
             if (warning.target === 'city') {
-              go('army');
+              const targetCityId = resolveWarningCity(warning, session.cityList.cities).cityId;
+              if (targetCityId && targetCityId !== session.cityList.activeCityId) {
+                void session.switchCity(targetCityId).then(() => go('army'));
+              } else {
+                go('army');
+              }
             } else {
               world.centerOn(warning.x, warning.y);
               world.selectTile(warning.x, warning.y);
@@ -116,6 +123,7 @@ export function ModalHost(props: ModalHostProps) {
           session={session.items}
           topup={session.topup}
           redeem={session.redeem}
+          season={session.season.info}
           counts={session.cityList.items}
           paidCounts={session.cityList.paidCounts}
           gift={session.cityList.gift}
@@ -123,6 +131,12 @@ export function ModalHost(props: ModalHostProps) {
           agentSlotUntil={session.cityList.agentSlotUntil}
           agentSlotCount={session.cityList.agentSlotCount}
           agentConnLimit={session.cityList.agentConnLimit}
+          tradePermitUntil={session.cityList.tradePermitUntil}
+          cities={session.cityList.cities}
+          activeCityId={session.cityList.activeCityId}
+          itemTruceCityId={session.cityList.itemTruceCityId}
+          itemTruceUntil={session.cityList.itemTruceUntil}
+          itemTruceNextAt={session.cityList.itemTruceNextAt}
         />
       ) : null}
       {session.season.warning ? <SeasonWarningModal warning={session.season.warning} onConfirm={session.season.dismissWarning} /> : null}
@@ -131,6 +145,9 @@ export function ModalHost(props: ModalHostProps) {
         <AllianceModal
           alliance={session.alliance}
           marks={session.allianceMarks}
+          transfers={session.cityTransfers}
+          rallies={session.allianceRallies}
+          helps={session.allianceHelps}
           myId={session.account?.accountId ?? null}
           city={session.city}
           cityList={session.cityList}

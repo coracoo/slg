@@ -1,3 +1,4 @@
+import { phase, addMetric } from './perf';
 // 资源生产与人口增长（v8，docs/phase-1-launch-scope.md「城池、建筑与经济」2026-09-27 确认规则）。
 // 五种产出：农田/伐木场/采石场/铁矿各产一种资源，官府自动产金；四种生产资源另有各 100/h
 // 的基础产量（无建筑也产出，参照旧源码 UtilsExtend.php 产量公式）；生产不占用人口
@@ -16,17 +17,18 @@
 import pg from 'pg';
 import { BUILDING_INFO, MAX_BUILDING_LEVEL, effectiveBuildingLevel, populationGrowthPerHour, popCap } from './rules';
 import { FAMOUS_THEME_BUILDING, FAMOUS_THEME_LEVEL_MAX } from './famous-effects';
+import { effectiveFamousEffectName, fixedCityIdOfSpecialtyName } from './fixed-cities';
 import { scaledRate } from './time-scale';
 import { BUILDING_KINDS, type BuildingKind, type Resources, type StorageCaps, type TroopKind } from './protocol';
 import { territoryBonusRates, type TerritoryRow } from './world';
 import { settleTerritoryReserves, type TerritorySettle } from './wilderness-reserve';
 import { emitReserveDepletions, persistTileReserves } from './wilderness-reserve-db';
-import { armyFoodUsePerHour } from './troops';
 import { FAMOUS_PRODUCTION_BONUS_PERCENT } from './famous-city';
-import { farmingPercent, storagePercent, supplyReductionPercent, type TechLevels } from './tech';
+import { farmingPercent, storagePercent, type TechLevels } from './tech';
 import { loadTechLevelsByCity } from './tech-db';
 import { loadCityGuard } from './hero-db';
 import { guardProductionPercent } from './hero';
+import { loadCityExpansion } from './city-economy';
 
 /**
  * 每级建筑的小时产量。v7 起生产不再借用「工作人口」概念（人口是民房体系，只参与征兵）；
@@ -60,11 +62,12 @@ export const STORAGE_PER_BASE_RATE = 100;
 /** 黄金储量上限固定 100 万（确认规则，不由建筑提高） */
 export const GOLD_CAP = 1_000_000;
 
+// v14 全军耗粮（城内 1 倍 + 行军 / 野地驻军 ×2、补给科技）搬到 army-food.ts，控制本文件行数；
+// 这里的再导出保持既有 import 路径不变（API / Worker / 校准脚本都从 production 取）。
+export { FIELD_TROOP_FOOD_MULTIPLIER, loadArmyFoodSnapshot, loadArmyFoodUsePerHour, type ArmyFoodSnapshot } from './army-food';
+
 /** 科技 / 野地 / 道具的产量加成乘数；相关系统上线前恒为 1（占位） */
 export const PRODUCTION_BONUS_MULTIPLIER = 1;
-
-/** 野外部队（行军中 / 野地驻军）的耗粮倍数（占位决策，参照旧源码 refreshFoodArmyUse 的 2 倍） */
-export const FIELD_TROOP_FOOD_MULTIPLIER = 2;
 
 export type ProducedResource = 'gold' | 'food' | 'wood' | 'stone' | 'iron';
 
@@ -89,6 +92,15 @@ export function boostPercentOf(key: ProducedResource, bonusPercent: number, tech
   return bonusPercent + (key === 'gold' ? 0 : farmingPercent(techs) + guardPercent);
 }
 
+/**
+ * 扩张折扣的单资源系数（AISLG-317，见 city-economy.ts）：**粮食恒为 1**，木 / 石 / 铁 / 金币
+ * 取账号口径的乘数。生产速率、野地持续产出与驻军采集都只用这一个出口，避免某条链路漏折
+ * 或误折粮食。
+ */
+export function expansionRateFactor(key: ProducedResource, multiplier: number): number {
+  return key === 'food' ? 1 : multiplier;
+}
+
 /** 城池的小时产量：基础产量（四资源各 100/h，无建筑也产出）+ Σ 各生产建筑（等级 × 每级速率 × 加成乘数）。
  *  v12 起 extra 为野地占领加成与驻军采集的合计（基准单位；v61 起采集按储量封顶，见 wilderness-reserve.ts；
  *  科技 / 道具加成仍待设计），直接按资源叠加，不经过 PRODUCTION_BONUS_MULTIPLIER。
@@ -97,7 +109,10 @@ export function boostPercentOf(key: ProducedResource, bonusPercent: number, tech
  *  v24（AISLG-56）：bonusPercent 为该城的独占产量加成（名城分城 +20%），作用于
  *  基础 + 建筑 + 野地加成的合计、先于时间缩放。
  *  v27（AISLG-77）：techs 的农耕科技给粮 / 木 / 石 / 铁每级 +5%，与 bonusPercent 加算
- *  （同一个百分数池，金币不受农耕影响）。 */
+ *  （同一个百分数池，金币不受农耕影响）。
+ *  AISLG-317：expansionMultiplier 为固定城分城的扩张折扣（city-economy.ts；非固定分城 / 主城
+ *  传 1）。只作用于非粮，且排在加成与时间缩放之后，保证「展示 = 结算」且粮食 100% 保留。
+ */
 export function productionPerHour(
   levels: Partial<BuildingLevels>,
   extra?: Partial<Record<ProducedResource, number>>,
@@ -105,6 +120,8 @@ export function productionPerHour(
   techs?: Partial<TechLevels>,
   /** v36（AISLG-115）：城守产量加成（四资源非金，智力 × 0.1% 封顶 5%），与农耕同一百分数池 */
   guardPercent = 0,
+  /** AISLG-317：扩张折扣乘数（固定分城才 < 1；主城 / 存量普通分城传缺省 1） */
+  expansionMultiplier = 1,
 ): Record<ProducedResource, number> {
   const rates: Record<ProducedResource, number> = {
     gold: 0,
@@ -129,7 +146,7 @@ export function productionPerHour(
   for (const key of PRODUCED_KEYS) {
     const percent = boostPercentOf(key, bonusPercent, techs, guardPercent);
     const boosted = percent > 0 ? Math.round((rates[key] * (100 + percent)) / 100) : rates[key];
-    rates[key] = scaledRate(boosted);
+    rates[key] = Math.round(scaledRate(boosted) * expansionRateFactor(key, expansionMultiplier));
   }
   return rates;
 }
@@ -313,92 +330,42 @@ export async function loadProductionBonusPercent(q: pg.Pool | pg.PoolClient, cit
  */
 export async function loadBuildingLevels(q: pg.Pool | pg.PoolClient, cityId: string): Promise<BuildingLevels> {
   const res = await q.query(
-    `SELECT cb.kind, cb.level, c.famous_name FROM city_buildings cb JOIN cities c ON c.id = cb.city_id WHERE cb.city_id = $1`,
+    `SELECT cb.kind, cb.level, c.famous_name, f.id AS fixed_id
+     FROM city_buildings cb
+     JOIN cities c ON c.id = cb.city_id
+     LEFT JOIN fixed_cities f ON f.x = c.x AND f.y = c.y
+     WHERE cb.city_id = $1`,
     [cityId],
   );
   const levels = emptyBuildingLevels();
-  for (const row of res.rows as Array<{ kind: BuildingKind; level: number; famous_name: string | null }>) {
+  for (const row of res.rows as Array<{ kind: BuildingKind; level: number; famous_name: string | null; fixed_id: number | null }>) {
     if ((BUILDING_KINDS as readonly string[]).includes(row.kind)) {
-      levels[row.kind] = effectiveBuildingLevel(row.kind, row.level, row.famous_name);
+      const effectName = effectiveFamousEffectName(row.famous_name, row.fixed_id === null ? null : Number(row.fixed_id));
+      levels[row.kind] = effectiveBuildingLevel(row.kind, row.level, effectName);
     }
   }
   return levels;
 }
 
 /**
- * SQL 版的生效等级（与 effectiveBuildingLevel 同口径，AISLG-167）：库存等级按该城当前上限封顶。
- * 直接读 city_buildings 的查询必须经过它，否则名城失守后主题建筑的库存 25 级会被当成 25 级生效。
- * levelExpr / kindExpr / famousExpr 是调用方 SQL 里的列表达式（famousExpr 为城池的 famous_name）；
+ * SQL 版的生效等级（与 effectiveBuildingLevel 同口径，AISLG-167；AISLG-338 扩展至对应固定城）：库存等级按该城当前上限封顶。
+ * 直接读 city_buildings 的查询必须经过它，否则失守后主题建筑的库存 25 级会被当成 25 级生效。
+ * levelExpr / kindExpr / famousExpr 是调用方 SQL 里的列表达式（famousExpr 形如 `<alias>.famous_name` 时同时检查 `<alias>.(x,y)` 是否为对应固定城）；
  * 库存为 NULL（无该建筑行）时结果为 NULL，由调用方 COALESCE。
  */
 export function effectiveLevelSql(levelExpr: string, kindExpr: string, famousExpr: string): string {
+  const aliasMatch = /^([a-zA-Z_][a-zA-Z0-9_]*)\.famous_name$/.exec(famousExpr.trim());
+  const cityAlias = aliasMatch ? aliasMatch[1] : null;
   const themed = Object.entries(FAMOUS_THEME_BUILDING)
-    .map(([name, kind]) => `WHEN ${kindExpr} = '${kind}' AND ${famousExpr} = '${name}' THEN ${FAMOUS_THEME_LEVEL_MAX}`)
+    .map(([name, kind]) => {
+      const fixedId = fixedCityIdOfSpecialtyName(name);
+      const cond = cityAlias && fixedId !== null
+        ? `(${famousExpr} = '${name}' OR EXISTS (SELECT 1 FROM fixed_cities _fc WHERE _fc.x = ${cityAlias}.x AND _fc.y = ${cityAlias}.y AND _fc.id = ${fixedId}))`
+        : `${famousExpr} = '${name}'`;
+      return `WHEN ${kindExpr} = '${kind}' AND ${cond} THEN ${FAMOUS_THEME_LEVEL_MAX}`;
+    })
     .join(' ');
   return `(CASE WHEN ${levelExpr} IS NULL THEN NULL ELSE LEAST(${levelExpr}, CASE ${themed} ELSE ${MAX_BUILDING_LEVEL} END) END)`;
-}
-
-/**
- * 全军小时耗粮（v14，读取时现查现算，不做事件驱动缓存）：城内驻军 1 倍 +
- * 行军中（含返程）与野地驻军 ×FIELD_TROOP_FOOD_MULTIPLIER（旧源码 refreshFoodArmyUse
- * 同规则；新架构在每次结算前重算，编成变化自然生效）。未知兵种按 0 计。
- * v72（AISLG-192）：补给科技按每级 −3% 缩短耗粮（城内 / 行军 / 驻守同口径）；
- * techs 未传时按城池所属账号现查，保证所有结算路径口径一致。
- * 须在城池行已锁定的同一事务内调用，与结算取同一时刻的编成。
- */
-export async function loadArmyFoodUsePerHour(
-  client: pg.PoolClient,
-  cityId: string,
-  techs?: Partial<TechLevels>,
-): Promise<number> {
-  const city = await client.query(`SELECT troop, count FROM city_army WHERE city_id = $1`, [cityId]);
-  const garrison = await client.query(
-    `SELECT ta.troop AS troop, ta.count AS count
-     FROM tile_army ta JOIN world_tiles wt ON wt.x = ta.x AND wt.y = ta.y
-     WHERE wt.owner_city_id = $1`,
-    [cityId],
-  );
-  const marching = await client.query(
-    `SELECT troops FROM marches WHERE from_city_id = $1 AND status = 'marching'`,
-    [cityId],
-  );
-  // v74（AISLG-194）：协防部队的粮食由派出方出发城承担，按野外部队 2 倍计
-  const assisting = await client.query(`SELECT troops FROM city_assist WHERE from_city_id = $1`, [cityId]);
-  const cityCounts: Partial<Record<TroopKind, number>> = {};
-  for (const row of city.rows as Array<{ troop: TroopKind; count: number }>) {
-    cityCounts[row.troop] = row.count;
-  }
-  const fieldCounts: Partial<Record<TroopKind, number>> = {};
-  const addField = (troop: string, count: number): void => {
-    const value = Math.floor(count);
-    if (value > 0) {
-      fieldCounts[troop as TroopKind] = (fieldCounts[troop as TroopKind] ?? 0) + value;
-    }
-  };
-  for (const row of garrison.rows as Array<{ troop: TroopKind; count: number }>) {
-    addField(row.troop, row.count);
-  }
-  for (const row of marching.rows as Array<{ troops: Partial<Record<TroopKind, number>> | null }>) {
-    for (const [troop, count] of Object.entries(row.troops ?? {})) {
-      addField(troop, count ?? 0);
-    }
-  }
-  for (const row of assisting.rows as Array<{ troops: Partial<Record<TroopKind, number>> | null }>) {
-    for (const [troop, count] of Object.entries(row.troops ?? {})) {
-      addField(troop, count ?? 0);
-    }
-  }
-  let supply = techs ? supplyReductionPercent(techs) : null;
-  if (supply === null) {
-    const techRes = await client.query(
-      `SELECT t.level FROM account_techs t JOIN cities c ON c.account_id = t.account_id
-       WHERE c.id = $1 AND t.tech = 'supply'`,
-      [cityId],
-    );
-    supply = supplyReductionPercent({ supply: techRes.rowCount ? Number(techRes.rows[0].level) : 0 });
-  }
-  const gross = armyFoodUsePerHour(cityCounts) + FIELD_TROOP_FOOD_MULTIPLIER * armyFoodUsePerHour(fieldCounts);
-  return scaledRate(gross * (1 - supply / 100));
 }
 
 /**
@@ -417,25 +384,32 @@ export async function settleCityProduction(
    *  采空时刻在区间内切分（与建筑完工切分同构），并把推进后的储量与采空事件一并落库 */
   territory: TerritoryRow[] = [],
   foodUsePerHour = 0,
+  preloaded?: { techs?: TechLevels },
 ): Promise<SettledCity> {
   // v27：账号科技（农耕 / 储存）影响速率与上限；Worker 完成研究时先用旧等级结算再翻转等级
   // v36（AISLG-115）：城守产量加成（四资源非金）——结算与视图同口径（loadCityGuard 单点）
-  const techs = await loadTechLevelsByCity(client, city.id);
+  const techs = preloaded?.techs ?? (await loadTechLevelsByCity(client, city.id));
   const guard = await loadCityGuard(client, city.id);
   const bonusPercent = await loadProductionBonusPercent(client, city.id);
   const guardPercent = guard ? guardProductionPercent(guard.wit) : 0;
-  const rates = productionPerHour(levels, territoryBonusRates(territory), bonusPercent, techs, guardPercent);
+  // AISLG-317：固定分城的非粮 / 人口扩张折扣（主城与存量普通分城的乘数恒为 1）
+  const expansion = await loadCityExpansion(client, city.id);
+  const rates = productionPerHour(
+    levels, territoryBonusRates(territory), bonusPercent, techs, guardPercent, expansion.multiplier,
+  );
   const caps = storageCaps(levels, techs);
   // 储量推进与采集产出：推进时采集速率已含时间缩放（wilderness-reserve.ts），这里只叠加百分数加成
   const reserves = settleTerritoryReserves(territory, city.settled_at, now);
-  await persistTileReserves(client, reserves.updates);
+  addMetric('reserve_rows', reserves.updates.length);
+  await phase('reserve_ms', () => persistTileReserves(client, reserves.updates));
   await emitReserveDepletions(client, city.id, reserves);
   const gather: Partial<Record<ProducedResource, number>> = {};
   for (const key of PRODUCED_KEYS) {
     const amount = reserves.gather[key] ?? 0;
     if (amount > 0) {
       const percent = boostPercentOf(key, bonusPercent, techs, guardPercent);
-      gather[key] = (amount * (100 + percent)) / 100;
+      // AISLG-317：野地采集与野地持续产出同规则——非粮打折、粮食保留
+      gather[key] = ((amount * (100 + percent)) / 100) * expansionRateFactor(key, expansion.multiplier);
     }
   }
   const rems: ProductionRemainders = {
@@ -468,10 +442,11 @@ export async function settleCityProduction(
     stone: city.stone + gains.stone,
     iron: city.iron + gains.iron,
   };
+  // AISLG-317：人口增长与非粮同幅递减（征兵速度 / 人口上限不打折，上限仍由民房等级决定）
   const population = accruePopulation(
     city.population,
     city.population_rem,
-    populationGrowthPerHour(levels.house),
+    populationGrowthPerHour(levels.house) * expansion.multiplier,
     popCap(levels.house),
     now.getTime() - city.settled_at.getTime(),
   );

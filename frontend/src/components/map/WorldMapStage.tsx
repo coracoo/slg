@@ -11,6 +11,7 @@ import {
   type AllianceMarkView,
   type CityRefView,
   type CityView,
+  type FixedCityView,
   type MovingTargetView,
   type NpcAttackWarningPushData,
   type YellowTurbanState,
@@ -28,6 +29,7 @@ import { WorldMapLegend } from '../WorldMapLegend';
 import type { MapOverviewSession } from '../../state/mapOverview';
 import { MarchDetailModal } from '../army/MarchDetailModal';
 import { WorldMinimap } from './WorldMinimap';
+import { RealmEntry } from './RealmEntry';
 import { WorldExplorationReport } from './WorldExplorationReport';
 import { mapMarchers } from './marchGeometry';
 import { needsFogRefresh } from './fogPolling';
@@ -62,6 +64,8 @@ interface WorldMapStageProps {
   allianceMarks: AllianceMarkView[];
   /** 账号城池列表（AISLG-216）：行军的出发城坐标从这里取（x / y 为 null 的行军不上图） */
   cityList: CityRefView[];
+  /** 本季固定城池与归属（AISLG-316；字段缺省时为空数组）：地图格上的旗帜与悬浮提示用 */
+  fixedCities: FixedCityView[];
   /** 未确认的敌人来袭预警（AISLG-216）：目标格红标与倒计时 */
   npcWarnings: NpcAttackWarningPushData[];
   /** 五方势力（v99，AISLG-239）：势力面板数据（null = 还没拉取 / 未启用时为空列表） */
@@ -69,7 +73,7 @@ interface WorldMapStageProps {
 }
 
 export function WorldMapStage({
-  world, movingTargets, city, accountId, layers, yellowTurban, onOpenYellowTurban, onSelect, overview, allianceMarks, cityList, npcWarnings, factions,
+  world, movingTargets, city, accountId, layers, yellowTurban, onOpenYellowTurban, onSelect, overview, allianceMarks, cityList, fixedCities, npcWarnings, factions,
 }: WorldMapStageProps) {
   const copy = useCopy();
   // 迷雾（AISLG-224 复核）：有在途行军且路线与窗口相交时，每 15 秒重拉一次窗口；否则不拉
@@ -248,6 +252,7 @@ export function WorldMapStage({
             zoomSize={viewSize}
             layers={layers}
             marks={markMap}
+            fixedCities={fixedCities}
             territoryCells={territoryView}
             yieldMap={yieldMap}
             factionCells={factionCells}
@@ -326,6 +331,8 @@ export function WorldMapStage({
           </button>
         </div>
       ) : null}
+
+      {win && fixedCities.length > 0 && <RealmEntry cities={fixedCities} accountId={accountId} />}
     </div>
   );
 }

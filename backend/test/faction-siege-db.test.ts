@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { EventType } from '../common/src/protocol';
 import { setFactionEnabledCache } from '../common/src/faction-config';
-import { FACTION_SIEGE_WEEKLY_CAP, factionSiegeLossCooldownMs } from '../common/src/faction-siege';
+import { FACTION_SIEGE_WEEKLY_CAP, factionSiegeDefeatCooldownMs, factionSiegeLossCooldownMs, factionSiegeStrength } from '../common/src/faction-siege';
+import { setTimeScaleCache } from '../common/src/time-scale';
 import { DURABILITY_DAMAGE_PER_WIN, DURABILITY_MAX, PVP_CITY_TRUCE_MS } from '../common/src/protection';
 import { countWeekSwallows, hasActiveSiege } from '../common/src/faction-siege-db';
 import { pickSiegeTarget } from '../common/src/faction-siege-target-db';
@@ -127,7 +128,7 @@ describe('势力围攻的节奏与结算（需 TEST_DATABASE_URL）', { skip: db
     assert.equal(count.rows[0].n, 1, `仍在围 1 座（tick started=${again.started}）`);
   });
 
-  test('势力打赢：扣 35 城防、进入 4 小时被动免战、不掠夺资源', async () => {
+  test('势力打赢：扣 40 城防、进入 4 小时被动免战、不掠夺资源', async () => {
     const siege = await fx.pool.query(`SELECT id, city_id FROM faction_sieges WHERE faction = $1 AND resolved_at IS NULL`, [NANMAN.key]);
     const row = siege.rows[0] as { id: string; city_id: string };
     const goldBefore = (await fx.pool.query(`SELECT gold FROM cities WHERE id = $1`, [row.city_id])).rows[0].gold as number;
@@ -146,11 +147,11 @@ describe('势力围攻的节奏与结算（需 TEST_DATABASE_URL）', { skip: db
     ]);
     const last = events.rows[(events.rowCount ?? 1) - 1].detail as { outcome: string; damage: number; durabilityAfter: number };
     assert.equal(last.outcome, 'hit');
-    assert.equal(last.damage, 35);
-    assert.equal(last.durabilityAfter, 65);
+    assert.equal(last.damage, 40);
+    assert.equal(last.durabilityAfter, 60);
   });
 
-  test('势力打输：守方守住，该势力 24 小时内不再打这座城（改选下一座）', async () => {
+  test('势力打输：守方守住后，同账号跨分城、跨五方势力 24 小时内不再被围攻（改选其他账号）', async () => {
     const strong = await fx.insertCity({
       accountId: fx.defenderId,
       name: '重兵分城',
@@ -162,9 +163,10 @@ describe('势力围攻的节奏与结算（需 TEST_DATABASE_URL）', { skip: db
       originLevel: 2,
     });
     await fx.setGarrison(strong, { militia: 4000, archer: 2000 });
-    const fresh = await fx.insertCity({
+    // 同账号另一座分城：按 AISLG-296 也进入 24 小时冷却
+    await fx.insertCity({
       accountId: fx.defenderId,
-      name: '下一座分城',
+      name: '同账号另一座分城',
       x: NANMAN.lair.x + 9,
       y: NANMAN.lair.y + 3,
       gov: 5,
@@ -181,20 +183,51 @@ describe('势力围攻的节奏与结算（需 TEST_DATABASE_URL）', { skip: db
     assert.equal(await fx.resolveSiege(siegeId, new Date()), 'repelled');
     const city = await fx.cityRow(strong);
     assert.equal(city?.durability, null, '守住不扣城防（从未被打过的城没有落值）');
-    const pick = await pickSiegeTarget(fx.pool, {
+    const pickSameAccount = await pickSiegeTarget(fx.pool, {
       faction: NANMAN.key,
       lair: NANMAN.lair,
       radius: 250,
       intervalMs: 6 * HOUR,
       maxLeadMs: 0,
       lossCooldownMs: factionSiegeLossCooldownMs(),
+      defeatCooldownMs: factionSiegeDefeatCooldownMs(),
     });
-    assert.equal(pick?.cityId, fresh, '改选下一座（24 小时内不再打刚守住的那座）');
+    assert.equal(pickSameAccount, null, '同账号 24 小时内不再被围攻（含另一座分城）');
+    // 另一账号在范围内的分城不受冷却影响，仍可被选中
+    const neighborId = await fx.insertAccount(`neighbor-${Date.now()}`);
+    await fx.insertCity({
+      accountId: neighborId,
+      name: '邻居主城',
+      x: NANMAN.lair.x + 15,
+      y: NANMAN.lair.y + 15,
+      gov: 5,
+      createdAt: new Date(Date.now() - 48 * HOUR),
+    });
+    const neighborBranch = await fx.insertCity({
+      accountId: neighborId,
+      name: '邻居分城',
+      x: NANMAN.lair.x + 16,
+      y: NANMAN.lair.y + 16,
+      gov: 5,
+      createdAt: new Date(Date.now() - 24 * HOUR),
+      originLevel: 2,
+    });
+    const pickOtherAccount = await pickSiegeTarget(fx.pool, {
+      faction: NANMAN.key,
+      lair: NANMAN.lair,
+      radius: 250,
+      intervalMs: 6 * HOUR,
+      maxLeadMs: 0,
+      lossCooldownMs: factionSiegeLossCooldownMs(),
+      defeatCooldownMs: factionSiegeDefeatCooldownMs(),
+    });
+    assert.equal(pickOtherAccount?.cityId, neighborBranch, '改选其他未在冷却内的账号分城');
   });
 
-  test('同一座城 6 小时最多打一次；守方守住后 24 小时内不再打（只有打输才吃 24 小时）', async () => {
+  test('同一座城 6 小时最多打一次；守方守住后账号级全势力共用 24 小时冷却（只有打输才吃 24 小时）', async () => {
     // 山越老巢 (920,920) 周围只放这一家的目标，避免别的势力干扰
     const SHANYUE = FACTIONS[3];
+    const LIANGZHOU = FACTIONS[0];
     const soloId = await fx.insertAccount(`solo-${Date.now()}`);
     await fx.insertCity({
       accountId: soloId,
@@ -209,6 +242,16 @@ describe('势力围攻的节奏与结算（需 TEST_DATABASE_URL）', { skip: db
       name: '山越范围内的分城',
       x: SHANYUE.lair.x - 6,
       y: SHANYUE.lair.y - 6,
+      gov: 5,
+      createdAt: new Date(Date.now() - 2 * 24 * HOUR),
+      originLevel: 2,
+    });
+    // 同账号在凉州军范围内的另一座分城（用于验证跨势力 + 跨分城共用 24 小时冷却）
+    const liangzhouBranch = await fx.insertCity({
+      accountId: soloId,
+      name: '凉州军范围内的分城',
+      x: LIANGZHOU.lair.x + 6,
+      y: LIANGZHOU.lair.y + 6,
       gov: 5,
       createdAt: new Date(Date.now() - 2 * 24 * HOUR),
       originLevel: 2,
@@ -229,14 +272,164 @@ describe('势力围攻的节奏与结算（需 TEST_DATABASE_URL）', { skip: db
         intervalMs: 6 * HOUR,
         maxLeadMs: 0,
         lossCooldownMs: factionSiegeLossCooldownMs(),
+        defeatCooldownMs: factionSiegeDefeatCooldownMs(),
+      });
+    const pickLiangzhou = (): Promise<{ cityId: string } | null> =>
+      pickSiegeTarget(fx.pool, {
+        faction: LIANGZHOU.key,
+        lair: LIANGZHOU.lair,
+        radius: 250,
+        intervalMs: 6 * HOUR,
+        maxLeadMs: 0,
+        lossCooldownMs: factionSiegeLossCooldownMs(),
+        defeatCooldownMs: factionSiegeDefeatCooldownMs(),
       });
     assert.equal(await pick(), null, '4 小时前到达过一次 → 6 小时内不再打同一座城');
+    assert.equal((await pickLiangzhou())?.cityId, liangzhouBranch, '被山越打赢（hit）只限山越同城 6 小时，不影响凉州军');
     await fx.pool.query(`UPDATE faction_sieges SET arrive_at = now() - interval '7 hours' WHERE id = $1`, [rowId]);
     assert.equal((await pick())?.cityId, branch, '距上次到达过了 6 小时可以再打');
     await fx.pool.query(`UPDATE faction_sieges SET outcome = 'repelled', resolved_at = now() - interval '7 hours' WHERE id = $1`, [rowId]);
     assert.equal(await pick(), null, '7 小时前打输过 → 24 小时内不再打这座城');
+    assert.equal(await pickLiangzhou(), null, '跨势力共用冷却：击退山越后 24 小时内凉州军也不能打该账号的分城');
     await fx.pool.query(`UPDATE faction_sieges SET resolved_at = now() - interval '25 hours' WHERE id = $1`, [rowId]);
-    assert.equal((await pick())?.cityId, branch, '超过 24 小时可以再打');
+    assert.equal((await pick())?.cityId, branch, '超过 24 小时山越可以再打');
+    assert.equal((await pickLiangzhou())?.cityId, liangzhouBranch, '超过 24 小时凉州军也可以再打');
+    await fx.pool.query(`DELETE FROM faction_sieges WHERE id = $1`, [rowId]);
+  });
+
+  test('失守（hit / swallowed）触发五方势力共用 2 小时账号级保护；边界到期恢复，cancelled 不触发，支持时间缩放', async () => {
+    const WUHUAN = FACTIONS[1];
+    const HEISHAN = FACTIONS[4];
+    const now = new Date('2026-12-18T12:00:00Z');
+    const accA = await fx.insertAccount(`defeat-a-${Date.now()}`);
+    const accB = await fx.insertAccount(`defeat-b-${Date.now()}`);
+    await fx.insertCity({
+      accountId: accA,
+      name: '失守号A主城',
+      x: WUHUAN.lair.x + 2,
+      y: WUHUAN.lair.y + 2,
+      gov: 6,
+      createdAt: new Date(now.getTime() - 4 * 24 * HOUR),
+    });
+    const aBranch1 = await fx.insertCity({
+      accountId: accA,
+      name: '失守号A分城1',
+      x: WUHUAN.lair.x + 5,
+      y: WUHUAN.lair.y + 5,
+      gov: 5,
+      createdAt: new Date(now.getTime() - 2 * 24 * HOUR),
+      originLevel: 2,
+    });
+    const aBranch2 = await fx.insertCity({
+      accountId: accA,
+      name: '失守号A分城2',
+      x: WUHUAN.lair.x + 6,
+      y: WUHUAN.lair.y + 6,
+      gov: 5,
+      createdAt: new Date(now.getTime() - 2 * 24 * HOUR),
+      originLevel: 2,
+    });
+    const aCrossBranch = await fx.insertCity({
+      accountId: accA,
+      name: '失守号A黑山分城',
+      x: HEISHAN.lair.x - 5,
+      y: HEISHAN.lair.y - 5,
+      gov: 5,
+      createdAt: new Date(now.getTime() - 2 * 24 * HOUR),
+      originLevel: 2,
+    });
+    await fx.insertCity({
+      accountId: accB,
+      name: '候补号B主城',
+      x: WUHUAN.lair.x + 3,
+      y: WUHUAN.lair.y + 3,
+      gov: 6,
+      createdAt: new Date(now.getTime() - 4 * 24 * HOUR),
+    });
+    const bBranch = await fx.insertCity({
+      accountId: accB,
+      name: '候补号B分城',
+      x: WUHUAN.lair.x + 20,
+      y: WUHUAN.lair.y + 20,
+      gov: 5,
+      createdAt: new Date(now.getTime() - 2 * 24 * HOUR),
+      originLevel: 2,
+    });
+
+    const pickWuhuan = (at: Date): Promise<{ cityId: string; accountId: string } | null> =>
+      pickSiegeTarget(fx.pool, {
+        faction: WUHUAN.key,
+        lair: WUHUAN.lair,
+        radius: 250,
+        intervalMs: 6 * HOUR,
+        maxLeadMs: 0,
+        lossCooldownMs: factionSiegeLossCooldownMs(),
+        defeatCooldownMs: factionSiegeDefeatCooldownMs(),
+        now: at,
+      });
+    const pickHeishan = (at: Date): Promise<{ cityId: string; accountId: string } | null> =>
+      pickSiegeTarget(fx.pool, {
+        faction: HEISHAN.key,
+        lair: HEISHAN.lair,
+        radius: 250,
+        intervalMs: 6 * HOUR,
+        maxLeadMs: 0,
+        lossCooldownMs: factionSiegeLossCooldownMs(),
+        defeatCooldownMs: factionSiegeDefeatCooldownMs(),
+        now: at,
+      });
+
+    setTimeScaleCache(1);
+    // 1. hit 触发 2h 账号级保护：同势力换城 + 跨势力换城均跳过 accA，改选 accB
+    const resolvedAt = new Date(now.getTime() - 1 * HOUR);
+    const siegeId = (
+      await fx.pool.query(
+        `INSERT INTO faction_sieges (faction, city_id, account_id, x, y, level, army, power, arrive_at, resolved_at, outcome, durability_before, durability_after, week_index)
+         VALUES ($1, $2, $3, $4, $5, 5, '{}'::jsonb, 500, $6, $6, 'hit', 100, 65, 0)
+         RETURNING id`,
+        [WUHUAN.key, aBranch1, accA, WUHUAN.lair.x + 5, WUHUAN.lair.y + 5, resolvedAt],
+      )
+    ).rows[0].id as string;
+
+    try {
+      // 距离 resolvedAt 仅 1 小时：同势力（aBranch2）跳过 accA 选 accB；跨势力（黑山）也跳过 accA
+      assert.equal((await pickWuhuan(now))?.cityId, bBranch, 'hit 后 1h：同势力跳过 accA 全部分城，改选下一人 accB');
+      assert.equal(await pickHeishan(now), null, 'hit 后 1h：跨势力黑山同样跳过 accA');
+
+      // 边界：resolvedAt + 2h - 1ms 仍被拒；resolvedAt + 2h 到期恢复（因 aBranch1 在 6h 同城间隔内，同势力选 aBranch2，跨势力选 aCrossBranch）
+      const justBeforeExpiry = new Date(resolvedAt.getTime() + 2 * HOUR - 1);
+      const exactExpiry = new Date(resolvedAt.getTime() + 2 * HOUR);
+      assert.equal((await pickWuhuan(justBeforeExpiry))?.cityId, bBranch, 'resolved_at + 2h 前仍拒绝');
+      assert.equal(await pickHeishan(justBeforeExpiry), null, 'resolved_at + 2h 前跨势力仍拒绝');
+      assert.equal((await pickWuhuan(exactExpiry))?.cityId, aBranch2, 'resolved_at + 2h 到期后同势力换城恢复');
+      assert.equal((await pickHeishan(exactExpiry))?.cityId, aCrossBranch, 'resolved_at + 2h 到期后跨势力恢复');
+
+      // 2. swallowed 同样触发 2h 账号级保护
+      await fx.pool.query(`UPDATE faction_sieges SET outcome = 'swallowed' WHERE id = $1`, [siegeId]);
+      assert.equal((await pickWuhuan(now))?.cityId, bBranch, 'swallowed 后 1h：同势力跳过 accA，改选 accB');
+      assert.equal(await pickHeishan(now), null, 'swallowed 后 1h：跨势力同样跳过 accA');
+      assert.equal((await pickHeishan(exactExpiry))?.cityId, aCrossBranch, 'swallowed 满 2h 后恢复');
+
+      // 3. cancelled 不触发任何保护
+      await fx.pool.query(`UPDATE faction_sieges SET outcome = 'cancelled' WHERE id = $1`, [siegeId]);
+      assert.equal((await pickWuhuan(now))?.cityId, aBranch1, 'cancelled 不触发保护也不记 6h 同城间隔');
+      assert.equal((await pickHeishan(now))?.cityId, aCrossBranch, 'cancelled 不触发跨势力保护');
+
+      // 4. 时间缩放（50 倍速：2h → 144 秒）
+      await fx.pool.query(`UPDATE faction_sieges SET outcome = 'hit' WHERE id = $1`, [siegeId]);
+      setTimeScaleCache(50);
+      const scaledDefeatMs = factionSiegeDefeatCooldownMs();
+      assert.equal(scaledDefeatMs, Math.floor((2 * HOUR) / 50));
+      assert.equal(await pickHeishan(new Date(resolvedAt.getTime() + scaledDefeatMs - 1000)), null, '50 倍速冷却内拒绝');
+      assert.equal(
+        (await pickHeishan(new Date(resolvedAt.getTime() + scaledDefeatMs)))?.cityId,
+        aCrossBranch,
+        '50 倍速到期后恢复',
+      );
+    } finally {
+      setTimeScaleCache(1);
+      await fx.pool.query(`DELETE FROM faction_sieges WHERE id = $1`, [siegeId]);
+    }
   });
 
   test('每周上限 2 座：吞满后本周不再发起围攻', async () => {
@@ -281,5 +474,76 @@ describe('势力围攻的节奏与结算（需 TEST_DATABASE_URL）', { skip: db
     assert.equal(after?.durability, before?.durability, '作废时不扣城防');
     const row = await fx.pool.query(`SELECT outcome FROM faction_sieges WHERE id = $1`, [siegeId]);
     assert.equal(row.rows[0].outcome, 'cancelled');
+  });
+
+  test('超过 10 城按城数平方根衰减账号战力项，且出发后增减城池不重算（AISLG-335）', async () => {
+    setFactionEnabledCache(true);
+    const SHANYUE = FACTIONS[3];
+    const multiAccount = await fx.insertAccount(`multi-${Date.now()}`);
+    const now = new Date();
+    // 造 16 座城（1 主城 + 15 分城），放在山越范围内并给主城配高战力守军
+    const mainId = await fx.insertCity({
+      accountId: multiAccount,
+      name: '多城主城',
+      x: SHANYUE.lair.x - 2,
+      y: SHANYUE.lair.y - 2,
+      gov: 20,
+      createdAt: new Date(now.getTime() - 10 * 24 * HOUR),
+    });
+    await fx.setGarrison(mainId, { militia: 100_000 }); // 账号总战力 = 200,000
+    let targetBranchId = '';
+    for (let i = 1; i <= 15; i += 1) {
+      const branchId = await fx.insertCity({
+        accountId: multiAccount,
+        name: `多城分城${i}`,
+        x: SHANYUE.lair.x - 10 - i,
+        y: SHANYUE.lair.y - 10,
+        gov: 10,
+        createdAt: new Date(now.getTime() - (9 - i * 0.1) * 24 * HOUR),
+        originLevel: 1,
+      });
+      if (i === 1) {
+        targetBranchId = branchId;
+      }
+    }
+    // 清理之前山越可能留下的未结算行并重置其他账号避免抢目标
+    await fx.pool.query(`DELETE FROM faction_sieges WHERE faction = $1`, [SHANYUE.key]);
+    await fx.pool.query(`DELETE FROM settings WHERE key = 'faction_hatred_base_ranks'`);
+    const tick = await runFactionSiegeTick(fx.pool, now);
+    assert.ok(tick.started >= 1);
+    const siegeRes = await fx.pool.query(
+      `SELECT id, city_id, power, arrive_at FROM faction_sieges WHERE faction = $1 AND resolved_at IS NULL`,
+      [SHANYUE.key],
+    );
+    assert.equal(siegeRes.rowCount, 1);
+    const siegeRow = siegeRes.rows[0] as { id: string; city_id: string; power: number; arrive_at: Date };
+    assert.equal(siegeRow.city_id, targetBranchId);
+    const expected = factionSiegeStrength({
+      governmentLevel: 10,
+      multiplier: 100,
+      targetPower: 200_000,
+      day: 8,
+      cityCount: 16,
+    });
+    assert.equal(siegeRow.power, expected, '发起时按 16 城 sqrt(10/16) 衰减');
+    // 出发后增加 4 座城池（共 20 城），到达结算仍用发起时的 power
+    for (let i = 16; i <= 19; i += 1) {
+      await fx.insertCity({
+        accountId: multiAccount,
+        name: `新增分城${i}`,
+        x: SHANYUE.lair.x - 30 - i,
+        y: SHANYUE.lair.y - 30,
+        gov: 10,
+        createdAt: new Date(now.getTime() - HOUR),
+        originLevel: 1,
+      });
+    }
+    const outcome = await fx.resolveSiege(siegeRow.id, new Date(siegeRow.arrive_at.getTime() + 1000));
+    assert.equal(outcome, 'hit');
+    const eventRes = await fx.pool.query(
+      `SELECT detail FROM events WHERE type = $1 AND account_id = $2 ORDER BY id DESC LIMIT 1`,
+      [EventType.FACTION_SIEGE, multiAccount],
+    );
+    assert.equal((eventRes.rows[0].detail as { power: number }).power, expected, '结算战报与发起预警战力一致，不重算');
   });
 });

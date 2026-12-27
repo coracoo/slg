@@ -12,6 +12,7 @@ import { ensureWorld } from '../common/src/world-db';
 import { seedArenaNpcs } from '../common/src/arena-db';
 import { ARENA_NPC_COUNT } from '../common/src/arena';
 import { FAMOUS_CITY_NAMES } from '../common/src/famous-city';
+import { FIXED_CITY_COUNT } from '../common/src/fixed-cities';
 import { WILD_FAMOUS_NAMES } from '../common/src/hero-wild';
 import { generateWorldTiles, WORLD_SIZE } from '../common/src/world';
 import { RESET_TABLES } from '../common/src/season-tables';
@@ -125,7 +126,9 @@ describe('换季重置端到端（需 TEST_DATABASE_URL）', { skip: dbUrl ? fal
     await pool.query(`INSERT INTO star_tower_progress (account_id, best_floor) VALUES ($1, 7)`, [accountA]);
     await pool.query(`INSERT INTO arena_entries (account_id, rank, best_rank) VALUES ($1, 21, 21)`, [accountA]);
     await pool.query(
-      `UPDATE accounts SET plunder_total = 500, agent_model = 'claude-opus-5-5', agent_last_seen_at = now() WHERE id = $1`,
+      `UPDATE accounts SET plunder_total = 500, plunder_day = 20807, plunder_day_count = 32010,
+          agent_slot_count = 3, agent_slot_until = now() + interval '10 days',
+          agent_model = 'claude-opus-5-5', agent_last_seen_at = now() WHERE id = $1`,
       [accountA],
     );
     // 注册时已为每个账号发了 Agent 令牌（agent_tokens.account_id 唯一），此处不再另建
@@ -197,11 +200,14 @@ describe('换季重置端到端（需 TEST_DATABASE_URL）', { skip: dbUrl ? fal
     assert.equal(await getMaintenance(pool), null, '维护态已清除');
   });
 
-  test('重置表全部清空，仅世界、名城、野外名将、竞技场 NPC 按新种子重建', async () => {
+  test('重置表全部清空，仅世界、固定城、名城、野外名将、竞技场 NPC 按新种子重建', async () => {
     const counts = await resetTableCounts(pool);
     const expected: Record<string, number> = {
       world_tiles: WORLD_SIZE * WORLD_SIZE,
-      famous_cities: FAMOUS_CITY_NAMES.length,
+      // AISLG-338 旧名城平滑退出：新赛季彻底停用旧名城生成，归口到固定城体系
+      famous_cities: 0,
+      // 固定城池（v136 AISLG-316；AISLG-337/338 增设第 51 座官渡）：换季清空后按静态配置重新登记全部固定城
+      fixed_cities: FIXED_CITY_COUNT,
       arena_entries: ARENA_NPC_COUNT,
       // 遗迹（v93，AISLG-227）：换季事务内按新世界重新生成 200 处
       fog_relics: 200,
@@ -243,13 +249,17 @@ describe('换季重置端到端（需 TEST_DATABASE_URL）', { skip: dbUrl ? fal
     assert.equal(await npcFingerprint(pool), fingerprintFor(season.seed), '地图即新赛季种子生成的那张');
   });
 
-  test('账号、令牌、会话保留；账号赛季字段重置', async () => {
-    const accounts = (await pool.query(`SELECT id, username, agent_model, season_id, plunder_total, newbie_until FROM accounts ORDER BY username`)).rows;
+  test('账号、令牌、会话保留；账号赛季字段重置（含已生效幕僚令清空）', async () => {
+    const accounts = (await pool.query(`SELECT id, username, agent_model, season_id, plunder_total, plunder_day, plunder_day_count, newbie_until, agent_slot_count, agent_slot_until FROM accounts ORDER BY username`)).rows;
     assert.equal(accounts.length, 3);
     for (const row of accounts) {
       assert.equal(row.season_id, null, '账号待惰性加入');
       assert.equal(Number(row.plunder_total), 0);
+      assert.equal(row.plunder_day, null);
+      assert.equal(row.plunder_day_count, 0);
       assert.equal(row.newbie_until, null);
+      assert.equal(row.agent_slot_count, 0, '换季清空已生效幕僚令条数');
+      assert.equal(row.agent_slot_until, null, '换季清空已生效幕僚令到期时间');
     }
     const a = accounts.find((row) => row.id === accountA);
     assert.equal(a.agent_model, 'claude-opus-5-5', '自报模型保留');

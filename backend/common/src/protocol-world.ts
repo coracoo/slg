@@ -6,7 +6,7 @@ import type { InitiatorRole, Resources } from './protocol';
 import type { FamousEffectView } from './famous-effects';
 import type { DefenseScoutView } from './protocol-defense';
 import type { ArmyCounts, TroopKind } from './protocol-army';
-import type { MarchPurpose, MarchTask } from './protocol-battle';
+import type { MarchPurpose, MarchTask, ScoutIntel } from './protocol-battle';
 import type { YtTileCampView } from './protocol-yt';
 import type { FactionTileView } from './protocol-faction';
 
@@ -211,8 +211,17 @@ export interface WildFamousDetailView {
   attrs: { lead: number; force: number; wit: number } | null;
 }
 
+/** 城池占领资格预览；实际行军还需按出发城等级、保护与外交等规则复核。 */
+export interface CityOccupyView {
+  kind: 'ordinary' | 'fixed' | 'legacy' | 'special' | 'main';
+  targetGovernment: number;
+  denial: import('./protocol').ErrorCode | null;
+}
+
 /** GET_TILE 的单格详情 */
 export interface TileDetailView extends TileView {
+  /** 实时可见城池的占领资格；野地或迷雾历史快照为 null。 */
+  cityOccupy?: CityOccupyView | null;
   /** 按兵种统计的地块驻军 */
   garrisonDetail: ArmyCounts;
   /** 未占领野地的原住守军参考战力（v24 = 当前存量的 armyPower：满编 nativeGarrison 含地块浮动，被打残后按小时恢复）；其余为 0 */
@@ -231,7 +240,7 @@ export interface TileDetailView extends TileView {
   /** NPC 城池情报快照时间（v13；v23 AISLG-62 起任意侦察过的地块都返回，未侦察为 null） */
   scoutedAt: string | null;
   /**
-   * 最近一次成功掠夺（攻方胜利）的时间（v16，ISO 8601）：距其 24 小时内该地块处于
+   * 最近一次成功掠夺（攻方胜利）的时间（v16，ISO 8601）：野地距其 18 小时、NPC 城距其 24 小时内该地块处于
    * 掠夺冷却（MARCH task='plunder' 被拒；在途部队到达仍战斗但资源为零）；从未被掠为 null
    */
   plunderedAt: string | null;
@@ -453,6 +462,8 @@ export interface MarchStatePushData {
    *  march_time_changed=行军到达时刻被计谋改写（v86，AISLG-211 金蝉脱壳 / 八门金锁；march 为改后的最新行军） */
   reason: 'march_started' | 'march_arrived' | 'march_returned' | 'march_time_changed';
   march: MarchView;
+  /** v146（AISLG-321）：仅侦察行军到达（reason='march_arrived' 且 march.purpose='scout'）时附带完整侦察快照 */
+  intel?: ScoutIntel;
 }
 
 /** PUSH_TILE_STATE（op 2006）推送载荷：地块归属 / 驻军变化 */

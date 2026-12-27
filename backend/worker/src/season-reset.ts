@@ -10,7 +10,7 @@ import { getCurrentSeason, notifySeasonEvent, setMaintenance, type SeasonRow } f
 import { seasonLengthDays } from '../../common/src/season-seed';
 import { generateWorldTiles, WORLD_SEED, WORLD_SIZE } from '../../common/src/world';
 import { insertWorldTiles } from '../../common/src/world-db';
-import { ensureFamousCities } from '../../common/src/famous-city-db';
+import { ensureFixedCities } from '../../common/src/fixed-cities-db';
 import { ensureFactions } from '../../common/src/faction-db';
 import { getFactionEnabled } from '../../common/src/faction-config';
 import { alignFactionStartedAtForSeason } from '../../common/src/faction-start';
@@ -133,10 +133,16 @@ export async function runSeasonReset(pool: pg.Pool, options: SeasonResetOptions 
         `UPDATE alliances SET luoyang_holder = false, decree_kind = NULL, decree_until = NULL, decree_next_at = NULL`,
       );
       // 注意（v108，AISLG-251）：这里**不动 accounts.ingot**——元宝是付费货币，永久保留、换季不清零
+      // AISLG-344（v163）：已生效的幕僚令随换季清空（agent_slot_count = 0, agent_slot_until = NULL），背包未用道具仍按上面规则保留元宝购买部分
+      // AISLG-349（v168）：已生效的通商令随换季清空（trade_permit_until = NULL）
       await client.query(
         `UPDATE accounts
-         SET season_id = NULL, plunder_total = 0, prestige = 0, nobility = 0, newbie_until = NULL,
-             self_truce_until = NULL, self_truce_used_at = NULL, last_online_at = NULL, gift = 0`,
+         SET season_id = NULL, plunder_total = 0, plunder_day = NULL, plunder_day_count = 0,
+             pvp_merit = 0, pvp_merit_at = NULL, prestige = 0, nobility = 0, newbie_until = NULL,
+             self_truce_until = NULL, self_truce_used_at = NULL,
+             item_truce_city_id = NULL, item_truce_until = NULL, item_truce_next_at = NULL,
+             agent_slot_count = 0, agent_slot_until = NULL, trade_permit_until = NULL,
+             last_online_at = NULL, gift = 0`,
       );
       // 综合战力榜前 10 名换季送元宝（v119，AISLG-271）：同一事务、同一个归档名次快照（season_archives，
       // 不在清表之列）。必须放在 TRUNCATE 之后——`events` 在 RESET_TABLES 里，发放要写 INGOT_GRANTED 事件，
@@ -147,7 +153,16 @@ export async function runSeasonReset(pool: pg.Pool, options: SeasonResetOptions 
       await insertWorldTiles(client, generateWorldTiles(seed));
       // 整表重灌后立即收集统计信息：否则新图刚上线的前几分钟查询计划按空表估算（同事务内 ANALYZE 合法）
       await client.query(`ANALYZE world_tiles`);
-      await ensureFamousCities(client);
+      // 固定城池（v143，AISLG-316）：fixed_cities 已随 RESET_TABLES 清空，这里按新图重新登记全部 50 座；
+      // 必须放在名城 / 势力 / 野外名将 / 遗迹与玩家出生之前（新图生成时已预留这 50 格，故必然 50/50 落位）
+      const fixed = await ensureFixedCities(client);
+      if (fixed.skipped.length > 0) {
+        console.warn(
+          `season reset: ${fixed.skipped.length} fixed cities skipped: ` +
+            fixed.skipped.map((skip) => `${skip.id} ${skip.name} (${skip.reason})`).join(', '),
+        );
+      }
+      // AISLG-338 旧名城平滑退出：新赛季彻底停用旧名城生成，全部名城特色/主题建筑/专属兵归口到固定城体系
       // 五方势力（v99，AISLG-239）：开关打开时按新世界重新放老巢并吞下开季 25 格（factions 已随 RESET_TABLES 清空）
       await ensureFactions(client);
       await placeWildFamousIn(client);

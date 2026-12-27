@@ -67,7 +67,7 @@ export interface FamousTileView {
   firstExplorer?: string | null;
   name: string;
   /** outer=外围阶段（须先清外围）；keeper=外围已清、可攻城守并占领 */
-  stage: 'outer' | 'keeper';
+  stage: 'outer' | 'keeper' | null;
   /** 占领后的独占加成：该城产量 +N% */
   bonusPercent: number;
   /** 城守阶段：外围恢复满编的时刻（ISO 8601）；外围阶段为 null */
@@ -164,6 +164,7 @@ export interface TileProtectionView {
   newbieUntil: string | null;
   /** 被动免战截止（城级：被攻破 / 被抢后；玩家与 NPC 都不能再打这座城） */
   truceUntil: string | null;
+  itemTruceUntil?: string | null;
   /** 主动免战截止（账号级：开着时别人打不了他，含抢他的野地） */
   shieldUntil: string | null;
   /** 换主保护截止（v39 AISLG-123：野地刚被抢占后的保护期内谁都不能再抢；城池为 null） */
@@ -173,6 +174,11 @@ export interface TileProtectionView {
 /** 单格详情（GET_TILE；v13 起 NPC 城池详情需侦察，v16 起下发掠夺冷却时间，
  *  v23 起任意侦察过的地块都带 scoutedAt） */
 export interface TileDetailView extends TileView {
+  cityOccupy?: {
+    kind: 'ordinary' | 'fixed' | 'legacy' | 'special' | 'main';
+    targetGovernment: number;
+    denial: import('./protocol').ErrorCode | null;
+  } | null;
   garrisonDetail: ArmyCounts;
   /** 未占领野地的原住守军参考战力；其余为 0 */
   nativePower: number;
@@ -188,7 +194,7 @@ export interface TileDetailView extends TileView {
   } | null;
   /** 最近一次侦察该地块的时间；从未侦察为 null */
   scoutedAt: string | null;
-  /** 最近一次成功掠夺的时间（v16）；距其 24 小时内处于掠夺冷却，从未被掠为 null */
+  /** 最近一次成功掠夺的时间（v16）；野地距其 18 小时、NPC 城距其 24 小时内处于掠夺冷却，从未被掠为 null */
   plunderedAt: string | null;
   /** 在野名将情报（v54）：侦察后给出名字与属性 */
   wildFamousIntel: { scouted: boolean; name: string | null; attrs: { lead: number; force: number; wit: number } | null } | null;
@@ -296,6 +302,9 @@ export interface BattleReportCommentView {
   updatedAt: string;
 }
 
+/** 战报快捷分类筛选（v166 AISLG-347） */
+export type BattleReportCategory = 'all' | 'pvp' | 'city';
+
 /** 战报视图（GET_BATTLE_REPORTS / PUSH_BATTLE_REPORT 共用；v13） */
 export interface BattleReportView {
   id: number;
@@ -319,11 +328,19 @@ export interface BattleReportView {
   defenses?: DefenseUseView[];
   /** 协防方视角的自身伤亡（v74）：只有协防方的战报带本字段 */
   assistLosses?: ArmyCounts;
-  /** 本次掠夺的收益倍数（v118，AISLG-270；v122 起野地与 NPC 城合计同一档）：100 / 50 / 20，
+  /** 本次掠夺的收益倍数（v118，AISLG-270；v122 起野地与 NPC 城合计同一档；v130 起两档）：100 / 20，
    *  只有掠夺（野地 / NPC 城）会低于 100；缺省视同 100 */
   lootPercent?: number;
   /** 因城池储量上限作废的资源（v118）：缺省 = 没有作废 */
   wasted?: Resources;
+  /** 本场获得的战功（v129，AISLG-302）：仅攻方视角的玩家城战报；缺省 = 无 */
+  pvpMerit?: number;
+  /** 本应计战功但同攻守双方当日已满 3 次（v129） */
+  pvpMeritCapped?: boolean;
+  /** v158：本次占领攻破或易主时目标城的保护截止。 */
+  protectedUntil?: string | null;
+  /** v163（AISLG-346）：pvp_conquest 未换主时的阶段性掠夺明细（普通 PvP 掠夺池 × 50% 再受负重上限约束；换主或战败时缺省）。 */
+  loot?: Resources;
   roundLog: BattleRoundLogEntryView[];
   /** Agent 点评（v23 AISLG-53）；尚无点评时为 null */
   comment: BattleReportCommentView | null;
@@ -405,6 +422,8 @@ export interface CityRefView {
   x: number | null;
   y: number | null;
   isMain: boolean;
+  kind?: 'main' | 'ordinary' | 'fixed' | 'legacy';
+  fixedCityId?: number | null;
   /** v76（AISLG-197）：城池称号与账号爵位 */
   title: string;
   nobility: { index: number; name: string };
@@ -412,10 +431,14 @@ export interface CityRefView {
 
 /** GET_STATE 响应的 branch：分城名额（v24，AISLG-58） */
 export interface BranchInfoView {
-  /** 现有分城数（不含主城） */
+  /** 现有分城数（不含主城；固定城算作持有者的分城） */
   count: number;
-  /** 分城上限 = floor(主城官府等级 ÷ 2)（v57 由 ÷3 放宽） */
+  /** 分城上限：AISLG-316 起不再随主城官府等级变化，-1 表示无上限（字段缺省同样按无上限处理） */
   limit: number;
+  /** 普通分城名额（主城、固定城、旧名城不计）。 */
+  ordinaryCount?: number;
+  ordinaryLimit?: number;
+  ordinaryDenial?: 'GOVERNMENT_TOO_LOW' | 'BRANCH_LIMIT' | null;
   /** 占领 NPC 城所需的主城官府最低等级 */
   minGovernment: number;
   /** 现有名城数（v111，AISLG-259） */
@@ -522,6 +545,8 @@ export interface MarchStatePushData {
   /** march_time_changed=到达时刻被计谋改写（v86，AISLG-211：金蝉脱壳 / 八门金锁），march 为改后的行军 */
   reason: 'march_started' | 'march_arrived' | 'march_returned' | 'march_time_changed';
   march: MarchView;
+  /** v146（AISLG-321）：仅侦察行军到达（reason='march_arrived' 且 march.purpose='scout'）时附带完整侦察快照 */
+  intel?: ScoutIntel;
 }
 
 /** PUSH_TILE_STATE（op 2006）推送载荷 */
