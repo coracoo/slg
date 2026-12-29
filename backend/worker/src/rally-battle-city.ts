@@ -35,7 +35,7 @@ import { battleBonusOf, loadCityGuard } from '../../common/src/hero-db';
 import { cannotAttack } from '../../common/src/alliance-db';
 import { isLuoyangName, luoyangWindowOpen } from '../../common/src/luoyang';
 import { refreshLuoyangHolder } from '../../common/src/luoyang-db';
-import { checkOccupyNpcCity } from '../../common/src/branch-city';
+import { checkOccupyPlayerBranch } from '../../common/src/branch-city';
 import { loadBranchStandingForOccupy } from '../../common/src/branch-city-db';
 import { famousTenureMs } from '../../common/src/famous-tenure';
 import { loadFamousTenureState } from '../../common/src/famous-tenure-db';
@@ -200,16 +200,15 @@ export async function resolveRallyVsPlayerBranch(
       const after = Math.max(0, before - damage);
 
       const fixed = (await loadFixedCityByCityId(client, city.id)) !== null;
-      const ordinary = !fixed && city.famous_name === null;
-      const standing = await loadBranchStandingForOccupy(client, rally.creator_id, ordinary);
+      const isSharedBranch = fixed || city.famous_name === null;
+      const standing = await loadBranchStandingForOccupy(client, rally.creator_id, true);
       const famousTenure = !fixed && city.famous_name
         ? await loadFamousTenureState(client, rally.creator_id, city.famous_name, now)
         : undefined;
-      denial = checkOccupyNpcCity({
-        mainGovernment: standing.mainGovernment,
-        fromGovernment: Math.max(creatorLevels.government, standing.mainGovernment),
-        targetLevel: defLevels.government,
-        ordinaryCount: ordinary ? standing.ordinaryCount : undefined,
+      // AISLG-369 / AISLG-370：玩家分城不比较官府等级、不要求主城官府 ≥ 3，顾问锁内复核 60 分城共用上限、500 合计上限与旧名城资格
+      denial = checkOccupyPlayerBranch({
+        sharedBranchCount: isSharedBranch ? standing.sharedBranchCount : undefined,
+        totalHoldingCount: standing.totalHoldingCount,
         famous: famousTenure,
         now,
       });

@@ -12,11 +12,10 @@ import { activeAt, inNewbieProtection, inTruce } from './protection';
 import { isLuoyangName, luoyangWindowOpen, nextLuoyangOpen } from './luoyang';
 import { famousStage } from './famous-city';
 import { inPlunderCooldown } from './plunder';
-import { checkOccupyNpcCity, npcCityOccupyKind } from './branch-city';
+import { checkOccupyNpcCity, checkOccupyPlayerBranch, npcCityOccupyKind } from './branch-city';
 import { loadBranchStanding, loadDiscardCooldownActive } from './branch-city-db';
 import { loadFamousTenureState } from './famous-tenure-db';
 import { loadFixedCityAt, loadFixedCityByCityId } from './fixed-city-db';
-import { loadBuildingLevels } from './production';
 import { factionLairAttackable, isFactionLairTarget } from './faction-db';
 import { factionNameOf } from './faction';
 import { FAMOUS_CITY_NOBILITY_INDEX } from './nobility';
@@ -103,7 +102,8 @@ export async function checkRallyTarget(
         mainGovernment: standing.mainGovernment,
         fromGovernment: Math.max(occupyFromGovernment, standing.mainGovernment),
         occupiable,
-        ordinaryCount: occupyKind === 'ordinary' ? standing.ordinaryCount : undefined,
+        sharedBranchCount: occupyKind === 'ordinary' || occupyKind === 'fixed' ? standing.sharedBranchCount : undefined,
+        totalHoldingCount: standing.totalHoldingCount,
         targetLevel: tile.level,
         discardCooldown: await loadDiscardCooldownActive(client, creatorAccountId, tile.x, tile.y),
         famous: famousTenure,
@@ -223,18 +223,18 @@ export async function checkRallyTarget(
     }
   }
   if (task === 'occupy') {
+    // 玩家分城（AISLG-369 / AISLG-370）：不比较出发城与目标城官府等级，也不要求主城官府 ≥ 3；
+    // 普通分城与固定城共用 60 座上限，所有非主城占领受 500 合计上限约束；旧名城仍核每账号 1 座与到期封禁。
     const standing = await loadBranchStanding(client, creatorAccountId);
-    const targetLevel = (await loadBuildingLevels(client, city.id)).government;
     const fixed = (await loadFixedCityByCityId(client, city.id)) !== null;
+    const isSharedBranch = fixed || city.famous_name === null;
     const famousTenure =
       !fixed && city.famous_name !== null
         ? await loadFamousTenureState(client, creatorAccountId, city.famous_name, now)
         : undefined;
-    const denial = checkOccupyNpcCity({
-      mainGovernment: standing.mainGovernment,
-      fromGovernment: Math.max(occupyFromGovernment, standing.mainGovernment),
-      targetLevel,
-      ordinaryCount: !fixed && city.famous_name === null ? standing.ordinaryCount : undefined,
+    const denial = checkOccupyPlayerBranch({
+      sharedBranchCount: isSharedBranch ? standing.sharedBranchCount : undefined,
+      totalHoldingCount: standing.totalHoldingCount,
       famous: famousTenure,
       now,
     });

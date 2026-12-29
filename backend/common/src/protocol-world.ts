@@ -211,7 +211,7 @@ export interface WildFamousDetailView {
   attrs: { lead: number; force: number; wit: number } | null;
 }
 
-/** 城池占领资格预览；实际行军还需按出发城等级、保护与外交等规则复核。 */
+/** 城池占领资格预览；AISLG-369 玩家分城不比较官府等级，无主 NPC 城保留等级门槛；实际行军还需按出发城等级（NPC 城）、保护与外交等规则复核。 */
 export interface CityOccupyView {
   kind: 'ordinary' | 'fixed' | 'legacy' | 'special' | 'main';
   targetGovernment: number;
@@ -278,6 +278,8 @@ export interface TerritoryView {
   reserve: ReserveView;
   /** 这块地上的望楼（v97，AISLG-232）：等级、视野半径与进行中的建造 / 升级；没盖为 null */
   facility: TerritoryFacilityView | null;
+  /** 该野地的丰收令生效截止时刻（v171，AISLG-364；ISO 8601；null = 未生效） */
+  harvestOrderUntil?: string | null;
 }
 
 /** 行军视图（推送与查询共用同一结构） */

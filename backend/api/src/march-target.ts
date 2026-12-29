@@ -10,14 +10,13 @@ import {
   type TroopKind,
 } from '../../common/src/protocol';
 import { isEmptyArmy } from '../../common/src/battle';
-import { inPlunderCooldown, territoryLimit } from '../../common/src/plunder';
+import { inPlunderCooldown } from '../../common/src/plunder';
 import type { NpcCitySnapshot } from '../../common/src/world';
 import type { TileRow } from '../../common/src/world-db';
-import { checkOccupyNpcCity, npcCityOccupyKind, type OccupyCityDenial } from '../../common/src/branch-city';
+import { checkOccupyNpcCity, checkOccupyPlayerBranch, npcCityOccupyKind, type OccupyCityDenial } from '../../common/src/branch-city';
 import { famousStage } from '../../common/src/famous-city';
 import { isLuoyangName, luoyangWindowOpen, nextLuoyangOpen } from '../../common/src/luoyang';
-import { loadBuildingLevels } from '../../common/src/production';
-import { loadBranchStanding, loadDiscardCooldownActive } from '../../common/src/branch-city-db';
+import { checkWildernessOccupyCap, loadBranchStanding, loadDiscardCooldownActive } from '../../common/src/branch-city-db';
 import { loadFamousTenureState } from '../../common/src/famous-tenure-db';
 import { loadFixedCityAt, loadFixedCityByCityId } from '../../common/src/fixed-city-db';
 import { parseCargo } from '../../common/src/transport';
@@ -116,7 +115,7 @@ export interface MarchTargetVerdict {
   reason?:
     | 'MOVING_TARGET_GONE'
     | 'TARGET_NOT_ATTACKABLE' | 'INVALID_PARAMS' | 'TASK_INVALID_FOR_TARGET' | 'WILD_HERO_UNOCCUPIABLE'
-    | 'PLUNDER_COOLDOWN' | 'TERRITORY_LIMIT'
+    | 'PLUNDER_COOLDOWN' | 'TERRITORY_LIMIT' | 'TERRITORY_TOTAL_LIMIT'
     | OccupyCityDenial | 'OUTER_NOT_CLEARED' | 'NOBILITY_TOO_LOW' | 'LUOYANG_CLOSED' | 'ASSIST_NOT_ALLY' | 'ASSIST_LIMIT'
     | 'NEWBIE_PROTECTED' | 'TARGET_IN_TRUCE' | 'SELF_TRUCE_ACTIVE' | 'TILE_PROTECTED'
     | 'ALLY_NOT_ATTACKABLE' | 'FACTION_LAIR_TARGET';
@@ -157,7 +156,7 @@ export interface MarchTargetVerdict {
  * - 本账号**其他**城池（分城）→ transfer（调兵，不战斗）；
  * - 他人城池（v38，AISLG-122）→ plunder（掠夺）：先核守方新手保护（NEWBIE_PROTECTED）/
  *   免战（TARGET_IN_TRUCE，被动城级与主动账号级任一生效）与攻方主动免战（SELF_TRUCE_ACTIVE）；
- *   task='occupy' 仍拒绝（TASK_INVALID_FOR_TARGET，占领玩家城随后续阶段）；
+ *   task='occupy' 开放给他人分城（AISLG-124；AISLG-369 起不比较官府等级），主城拒绝；
  * - 其余（自己的出发主城等）→ 拒绝（TARGET_NOT_ATTACKABLE / INVALID_PARAMS）。
  *   到达结算由 Worker 在锁内复核（易主 / 冷却 / 上限 / 保护与免战）。
  */
@@ -206,13 +205,9 @@ export async function resolveMarchTarget(
     }
     if (!tile.owner_city_id) {
       if (task === 'occupy') {
-        const ownedRes = await client.query(
-          `SELECT count(*)::int AS n FROM world_tiles WHERE owner_city_id = $1 AND kind = 'wilderness'`,
-          [fromCityId],
-        );
-        const owned = (ownedRes.rows[0] as { n: number }).n;
-        if (owned >= territoryLimit(governmentLevel)) {
-          return { purpose: null, reason: 'TERRITORY_LIMIT' };
+        const cap = await checkWildernessOccupyCap(client, accountId, fromCityId, governmentLevel, false);
+        if (cap.denial) {
+          return { purpose: null, reason: cap.denial };
         }
         return { purpose: 'occupy' };
       }
@@ -240,6 +235,10 @@ export async function resolveMarchTarget(
     const denial = await wildernessDenial(client, accountId, tile, dbNow);
     if (denial) {
       return denial;
+    }
+    const cap = await checkWildernessOccupyCap(client, accountId, fromCityId, governmentLevel, false);
+    if (cap.denial) {
+      return { purpose: null, reason: cap.denial };
     }
     const ownerRes = await client.query(
       `SELECT c.account_id FROM cities c WHERE c.id = $1`,
@@ -279,7 +278,8 @@ export async function resolveMarchTarget(
         mainGovernment: standing.mainGovernment,
         fromGovernment: governmentLevel,
         occupiable,
-        ordinaryCount: occupyKind === 'ordinary' ? standing.ordinaryCount : undefined,
+        sharedBranchCount: occupyKind === 'ordinary' || occupyKind === 'fixed' ? standing.sharedBranchCount : undefined,
+        totalHoldingCount: standing.totalHoldingCount,
         targetLevel: tile.level,
         discardCooldown: await loadDiscardCooldownActive(client, accountId, tile.x, tile.y),
         now: dbNow,
@@ -350,21 +350,18 @@ export async function resolveMarchTarget(
     if ((mainRes.rows[0] as { id: string } | undefined)?.id === city.id) {
       return { purpose: null, reason: 'TASK_INVALID_FOR_TARGET' };
     }
-    // 分城：占领资格与 NPC 城同口径（主城官府 ≥3、目标等级 ≤ 出发城官府）；
-    // 普通分城共用 NPC 城名额；固定城与存量旧名城独立。
-    // 固定城不走旧名城限制；旧名城仍受「每账号最多 1 座」与「到期封禁 48 小时」限制。
+    // 玩家分城（AISLG-369 / AISLG-370）：不比较出发城与目标城官府等级，也不要求主城官府 ≥ 3；
+    // 普通分城与固定城共用 60 座上限，所有非主城占领受 500 合计上限约束；旧名城仍核每账号 1 座与到期封禁。
     const standing = await loadBranchStanding(client, accountId);
-    const targetLevel = (await loadBuildingLevels(client, city.id)).government;
     const fixed = (await loadFixedCityByCityId(client, city.id)) !== null;
+    const isSharedBranch = fixed || city.famous_name === null;
     const famousTenure =
       !fixed && city.famous_name !== null
         ? await loadFamousTenureState(client, accountId, city.famous_name, dbNow)
         : undefined;
-    const denial = checkOccupyNpcCity({
-      mainGovernment: standing.mainGovernment,
-      fromGovernment: governmentLevel,
-      targetLevel,
-      ordinaryCount: !fixed && city.famous_name === null ? standing.ordinaryCount : undefined,
+    const denial = checkOccupyPlayerBranch({
+      sharedBranchCount: isSharedBranch ? standing.sharedBranchCount : undefined,
+      totalHoldingCount: standing.totalHoldingCount,
       famous: famousTenure,
       now: dbNow,
     });

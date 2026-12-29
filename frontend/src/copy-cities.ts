@@ -6,7 +6,9 @@ export const CITY_COPY = {
     title: '城池',
     ordinaryTag: '普通分城',
     fixedTag: '固定城池',
-    ordinaryMeta: (count: number, limit: number) => `普通分城 ${count}/${limit}`,
+    ordinaryMeta: (count: number, limit: number) => `分城 ${count}/${limit}`,
+    holdingMeta: (shared: number, sharedLimit: number, total: number, totalLimit: number) =>
+      `分城 ${shared}/${sharedLimit} · 合计 ${total}/${totalLimit}`,
     levelTag: (level: number) => `Lv.${level}`,
     mainTag: '主城',
     tabTitle: (name: string, level: number, x: number | null, y: number | null) =>
@@ -17,7 +19,7 @@ export const CITY_COPY = {
   },
   /** 出征任务：占领固定城（变分城） */
   worldMap: {
-    occupyOrdinaryHint: (min: number) => `占领普通分城：主城官府 ≥ ${min} 级，出发城官府不低于目标等级，占用 1 个普通分城名额。`,
+    occupyOrdinaryHint: (min: number) => `占领 NPC 普通城：主城官府 ≥ ${min} 级，出发城官府不低于目标城等级；与固定城共用 60 座上限，分城+野地合计最多 500。`,
     attackHintNpc:
       '掠夺：战胜按幸存部队负重携走库存（含金币，库存不再生），不改归属。建议先侦察',
     confirmOccupyNpc: '占领为分城',
@@ -89,12 +91,13 @@ export const CITY_COPY = {
     promoted: (actor: string, name: string) => `${actor} 晋爵为${name}`,
   },
   errors: {
-    ordinaryFull: '普通分城名额已满，请先释放一个名额。',
+    ordinaryFull: '分城已达 60 座上限（普通分城与固定城共用），请先释放一座。',
+    totalFull: '分城与野地合计已达 500 上限，请先放弃分城或召回野地。',
     discardCooldown: '放弃此城后的再次占领冷却尚未结束。',
-    governmentTooLow: '占领分城需要主城官府达到指定等级（见占领提示）',
+    governmentTooLow: '占领 NPC 城需要主城官府达到指定等级（见占领提示）',
     outerNotCleared: '名城外围驻军尚未清空，请先出征清理外围（掠夺），外围清空后限时内可攻城守',
     transportInsufficient: '出发城的资源不足以运送这批货物（已按最新库存刷新）',
-    targetLevelTooHigh: '目标 NPC 城等级高于出发城的官府等级，只能占领不高于出发城官府等级的城',
+    targetLevelTooHigh: '出发城官府等级不足：占领 NPC 城要求出发城官府不低于目标城等级；玩家分城不受官府等级限制。',
   },
 };
 

@@ -325,6 +325,8 @@ export const Op = {
   ALLIANCE_HELP_CANCEL: 177,
   /** C→S 捐助盟友资源求助（v168，AISLG-350；玩家与 Agent 通用） */
   ALLIANCE_HELP_DONATE: 178,
+  /** C→S 领取当季待领取名将（v172，AISLG-365：data.heroName；满员保留资格返回 FAMOUS_HERO_CAP_REACHED） */
+  CLAIM_PENDING_HERO: 179,
   /** C→S 公告列表（v60，AISLG-162：生效中公告，或 history=true 的往期；玩家与 Agent 通用） */
   GET_ANNOUNCEMENTS: 96,
   /** C→S 公告正文（v60，AISLG-162：可见的公告，含往期；玩家与 Agent 通用） */
@@ -492,15 +494,17 @@ export const ErrorCode = {
   TASK_INVALID_FOR_TARGET: 'TASK_INVALID_FOR_TARGET',
   /** 在野名将所在的野地不能被占领（v104，AISLG-245）：打下来只给结交资格，地块保持无主，免得挡住别人拿资格 */
   WILD_HERO_UNOCCUPIABLE: 'WILD_HERO_UNOCCUPIABLE',
-  /** 占领野地数已达官府等级上限（v16：上限 = 官府等级；到达结算同样复核） */
+  /** 占领野地数已达官府等级上限（v16：单城上限 = 官府等级；到达结算同样复核） */
   TERRITORY_LIMIT: 'TERRITORY_LIMIT',
-  /** 占领 NPC 城需要主城官府 ≥ 3 级（v24，AISLG-58） */
+  /** 分城与野地合计已达上限 500（v173，AISLG-370：除主城外城池 + 全部城所属野地；到达结算与固定城转让同样复核） */
+  TERRITORY_TOTAL_LIMIT: 'TERRITORY_TOTAL_LIMIT',
+  /** 占领无主 NPC 城需要主城官府 ≥ 3 级（v24，AISLG-58）；玩家分城不受此限制（AISLG-369） */
   GOVERNMENT_TOO_LOW: 'GOVERNMENT_TOO_LOW',
   /** 普通随机 NPC 城不能再转分城（v143，AISLG-316）：只能掠夺，固定城与旧名城仍可占领 */
   NPC_CITY_NOT_OCCUPIABLE: 'NPC_CITY_NOT_OCCUPIABLE',
-  /** 分城数已达上限（v24，AISLG-58；v57 由 ÷3 放宽；v143 AISLG-316 起取消上限，保留错误码仅作兼容，不再返回） */
+  /** 分城数已达上限（v173，AISLG-370：普通分城与固定城共用 60 座，取消普通 5 座限制；不含主城与存量旧名城） */
   BRANCH_LIMIT: 'BRANCH_LIMIT',
-  /** 目标 NPC 城等级高于出发城的官府等级（v24，AISLG-58） */
+  /** 目标无主 NPC 城等级高于出发城的官府等级（v24，AISLG-58）；玩家分城不比较官府等级（AISLG-369） */
   TARGET_LEVEL_TOO_HIGH: 'TARGET_LEVEL_TOO_HIGH',
   /** 名城外围未清空，不能攻城守 / 占领（v24，AISLG-56）：先出征清理外围 */
   OUTER_NOT_CLEARED: 'OUTER_NOT_CLEARED',
@@ -589,6 +593,14 @@ export const ErrorCode = {
   HERO_FAVOR_FULL: 'HERO_FAVOR_FULL',
   /** 名将已被他人获得（v54，AISLG-144） */
   FAMOUS_CLAIMED: 'FAMOUS_CLAIMED',
+  /** 全服唯一名将待领取资格不存在 / 不属于本账号 / 已领取（v172，AISLG-365） */
+  HERO_CLAIM_NOT_FOUND: 'HERO_CLAIM_NOT_FOUND',
+  /** 名将待领取资格已过季失效（v172，AISLG-365；不能跨季领取） */
+  HERO_CLAIM_EXPIRED: 'HERO_CLAIM_EXPIRED',
+  /** 全服唯一名将已被其他账号预留（定义上全服唯一；v172，AISLG-365） */
+  FAMOUS_HERO_RESERVED: 'FAMOUS_HERO_RESERVED',
+  /** 名将数量已达上限 3，领取待领名将前需先解雇腾出名额（v172，AISLG-365；资格保留） */
+  FAMOUS_HERO_CAP_REACHED: 'FAMOUS_HERO_CAP_REACHED',
   /** 目标玩家处于新手保护期（v38，AISLG-122：注册后 3 天或官府 5 级先到为准；不能被侦察 / 攻击），
    *  响应附 until 与 retryAfterSeconds */
   NEWBIE_PROTECTED: 'NEWBIE_PROTECTED',
@@ -603,6 +615,10 @@ export const ErrorCode = {
   ITEM_TRUCE_INCOMING: 'ITEM_TRUCE_INCOMING',
   ITEM_TRUCE_DURABILITY: 'ITEM_TRUCE_DURABILITY',
   ITEM_TRUCE_NOT_ACTIVE: 'ITEM_TRUCE_NOT_ACTIVE',
+  /** 丰收令每日使用额度已满（v171，AISLG-364；每账号每游戏日 10 张，不消耗道具；附 limit / used / remaining / resetAt） */
+  HARVEST_ORDER_DAILY_LIMIT: 'HARVEST_ORDER_DAILY_LIMIT',
+  /** 丰收令目标不合法（v171，AISLG-364；不是本账号城池，或不是本账号已占领的野地）；不消耗道具 */
+  HARVEST_ORDER_TARGET_INVALID: 'HARVEST_ORDER_TARGET_INVALID',
   /** 固定城联盟转让错误码（v162，AISLG-343） */
   TRANSFER_NOT_FIXED_CITY: 'TRANSFER_NOT_FIXED_CITY',
   TRANSFER_NOT_SAME_ALLIANCE: 'TRANSFER_NOT_SAME_ALLIANCE',
@@ -887,6 +903,12 @@ export const ErrorCode = {
   TRADE_PERMIT_ACTIVE: 'TRADE_PERMIT_ACTIVE',
   /** 当前无进行中赛季或本赛季已结束，无法使用通商令（v168，AISLG-349）：不消耗、不改动 */
   TRADE_PERMIT_NO_SEASON: 'TRADE_PERMIT_NO_SEASON',
+  /** 能工巧匠令目标无效（v170，AISLG-363）：建造条目不存在 / 不属于本账号 / 与 cityId 不匹配 / 建筑类型不在四种资源建筑与官府；不消耗、不改动 */
+  ARTISAN_ORDER_TARGET_INVALID: 'ARTISAN_ORDER_TARGET_INVALID',
+  /** 能工巧匠令目标不是在施工的任务（v170，AISLG-363）：仅排队、已完成 / 已取消，或已到到期时刻待 Worker 结算；不消耗、不改动 */
+  ARTISAN_ORDER_TARGET_NOT_ACTIVE: 'ARTISAN_ORDER_TARGET_NOT_ACTIVE',
+  /** 能工巧匠令今日使用次数已达上限 10 张（v170，AISLG-363）：不消耗、不改动（附 limit / used / remaining / resetAt） */
+  ARTISAN_ORDER_DAILY_LIMIT: 'ARTISAN_ORDER_DAILY_LIMIT',
   /** 迁城：固定城不能迁（v143，AISLG-316）：固定城保留历史名称与编号，坐标不可移动 */
   MOVE_CITY_FIXED: 'MOVE_CITY_FIXED',
   /** 迁城：名城不能迁（v91，AISLG-220） */
@@ -1611,6 +1633,7 @@ export type {
   ItemsStatePushData,
   UseItemRequestData,
   UseItemResponseData,
+  ArtisanOrderDailyView,
 } from './protocol-items';
 // 充值（v108，AISLG-251）：CREATE_TOPUP（op 155）与元宝推送（PUSH_ACCOUNT_STATE reason = ingot_changed）
 export type {

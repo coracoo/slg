@@ -84,7 +84,7 @@ export const EXTRA_MAP = {
     rowHint: (name: string, x: number, y: number) => `${name} (${x},${y})：点击在地图上定位`,
     plunderOnly: '这座特殊 NPC 城只能掠夺',
     occupyHint: (minGovernment: number) =>
-      `占领为分城：主城官府 ≥ ${minGovernment} 级、目标城等级 ≤ 出发城官府等级；占领后计入固定城归属`,
+      `占领 NPC 固定城为分城：主城官府 ≥ ${minGovernment} 级、目标城等级 ≤ 出发城官府等级；与普通分城共用 60 座上限，分城+野地合计最多 500`,
     /** 城池等级产能说明（AISLG-339）：对齐 city-economy.ts 四档权重（100% / 80% / 60% / 40%） */
     tierGuide: {
       iconAria: (tier: FixedCityTier) => `查看 ${tier} 级城池产能说明`,
@@ -400,11 +400,13 @@ export const EXTRA_MAP = {
       /** 灭亡奖励：名次 + 金币 + 每种资源 */
       reward: (name: string, rank: number, gold: number, each: number) =>
         `${name}已被攻破：贡献榜第 ${rank} 名奖励金币 ${gold}、木粮石铁各 ${each}`,
-      /** 最后一击的玩家：本季灭亡 + 首领名将归你 */
-      destroyedByYou: (name: string, heroName: string) =>
-        heroName
-          ? `你打掉了${name}最后一营：${name}本季灭亡，首领名将${heroName}归你所有`
-          : `你打掉了${name}最后一营：${name}本季灭亡（首领名将已被他人获得）`,
+      /** 最后一击的玩家：本季灭亡 + 首领名将归你 / 满员保留待领取资格 / 已被他人获得（v172 区分） */
+      destroyedByYou: (name: string, heroName: string, heroStatus?: string) =>
+        heroName && heroStatus === 'pending'
+          ? `你打掉了${name}最后一营：${name}本季灭亡，首领名将${heroName}已为你保留待领取资格（满 3 名，腾出名额后到武将界面领取）`
+          : heroName && heroStatus !== 'unavailable'
+            ? `你打掉了${name}最后一营：${name}本季灭亡，首领名将${heroName}归你所有`
+            : `你打掉了${name}最后一营：${name}本季灭亡（首领名将已被他人获得）`,
     },
     /** 势力出兵（v100，AISLG-240）：袭击旗号与围攻的文案，全部带势力名 */
     siege: {

@@ -292,23 +292,27 @@ export const ERROR_DOC: Record<ErrorCode, ErrorDoc> = {
     action: '改用 task=plunder 打守军（打赢即得结交资格）；想占野地请挑没有名将标记（tile.wildFamous 为 false 或无此字段）的野地。',
   },
   TERRITORY_LIMIT: {
-    desc: '该城占领的野地数已达官府等级上限（v16：上限 = 官府等级，MARCH task=occupy 发起时初核，Worker 到达时复核——胜利后超限不改归属、幸存部队返程）。',
-    action: '升级官府提高上限、召回一块野地驻军，或改用 task=plunder（掠夺不受占领上限限制）。',
+    desc: '该城占领的野地数已达单城官府等级上限（v16：单城上限 = 官府等级；v173 AISLG-370 保留单城限制并新增全账号分城 + 野地合计上限 500）。MARCH task=occupy 发起时初核，Worker 到达时在账号顾问锁内复核——胜利后超限不改归属、幸存部队返程。',
+    action: '升级该城官府提高单城上限、召回该城一块野地驻军，或改用 task=plunder（掠夺不受占领上限限制）。',
+  },
+  TERRITORY_TOTAL_LIMIT: {
+    desc: '分城与野地合计已达上限 500（v173，AISLG-370）：除主城外的城池（普通分城 + 固定城 + 存量旧名城）加账号下全部城（含主城）所属野地合计最多 500。不回收已有超限资产；MARCH task=occupy（野地或城池）、集结与固定城联盟转让在发起和到达/接收时均在账号顾问锁内复核。',
+    action: '先用 DISCARD_CITY 放弃分城或用 RECALL_GARRISON 召回任意城池名下的野地，使合计低于 500 后再占领或接收转让；升级官府不能提高此上限。',
   },
   GOVERNMENT_TOO_LOW: {
-    desc: '占领 NPC 城（MARCH task=occupy 目标为 NPC 城池）需要主城官府 ≥ 3 级（v24，AISLG-58）。',
+    desc: '占领无主 NPC 城（MARCH task=occupy 目标为 NPC 城池）需要主城官府 ≥ 3 级（v24，AISLG-58）；AISLG-369 起占领其他玩家分城不要求主城官府等级。',
     action: '先升级主城官府到 3 级；或对该 NPC 城改用 task=plunder 掠夺。',
   },
   NPC_CITY_NOT_OCCUPIABLE: {
-    desc: '特殊 NPC 城（势力城）或已停用新增占领的旧名城不可转为本账号分城（v143 起，v158 AISLG-341 调整范围）：普通随机 NPC 城已恢复占领并计入普通分城名额；本季固定城同样可占且不占普通名额。',
+    desc: '特殊 NPC 城（势力城）或已停用新增占领的旧名城不可转为本账号分城（v143 起，v158 AISLG-341 调整范围）：普通随机 NPC 城可占领并与固定城共用 60 座分城上限（v173，AISLG-370）。',
     action: '想拿资源就改用 task=plunder（或不带 task）；想扩城请占普通随机 NPC 城或 fixedCities 列表里的固定城。',
   },
   BRANCH_LIMIT: {
-    desc: '普通分城同时持有数已达上限（v158，AISLG-341 重新启用；ORDINARY_BRANCH_LIMIT = 5）：主城、固定城与旧名城不计入该名额。MARCH task=occupy 对普通 NPC 城或他人普通分城发起时初核，Worker 到达时在账号顾问锁内复核（NPC 城胜利后返程、事件记 occupied=false 与 denial=BRANCH_LIMIT；他人普通分城照打只降城防值不换主）。',
-    action: '先用 DISCARD_CITY 放弃一座普通分城腾出名额，或改占 fixedCities 列表里的固定城（不占普通分城名额）。',
+    desc: '分城数量已达上限 60 座（v173，AISLG-370）：每账号普通分城与固定城共用 60 座上限（取消普通分城 5 座限制；不含主城与存量旧名城）。不回收已有超限资产；MARCH task=occupy、集结与固定城联盟转让发起时初核，Worker 到达或转让确认时在账号顾问锁内复核（NPC 城胜利后返程、事件记 occupied=false 与 denial=BRANCH_LIMIT；他人分城照打只降城防值不换主）。',
+    action: '先用 DISCARD_CITY 放弃一座普通分城或固定城（使 sharedCount < 60）后再占领或接收固定城转让。',
   },
   TARGET_LEVEL_TOO_HIGH: {
-    desc: '目标 NPC 城等级高于出发城的官府等级（v24：只能占领不高于出发城官府等级的城）。',
+    desc: '目标无主 NPC 城等级高于出发城的官府等级（v24：只能占领不高于出发城官府等级的 NPC 城）。AISLG-369：占领其他玩家分城（含普通分城、固定城与存量旧名城）不比较出发城与目标城官府等级。',
     action: '升级出发城的官府，或从官府更高的城出征，或先掠夺不占领。',
   },
   DISCARD_COOLDOWN: {
@@ -478,6 +482,22 @@ export const ERROR_DOC: Record<ErrorCode, ErrorDoc> = {
   FAMOUS_CLAIMED: {
     desc: '（v54，AISLG-144；v104 AISLG-245 收窄）本账号已经拥有该名将——同一账号不能有两个同名名将；别的账号接手不影响本账号招揽。',
     action: '换一名在野名将；GET_HEROES 的 famousClaims 可查归属。',
+  },
+  HERO_CLAIM_NOT_FOUND: {
+    desc: '（v172，AISLG-365）CLAIM_PENDING_HERO 找不到该名将的当季待领取资格：尚未获得、不属于本账号或已经领取过（核销后重复点击即返回本码）。',
+    action: '重拉 GET_HEROES 查看 pendingClaims；已领取的名将直接看 heroes[]。',
+  },
+  HERO_CLAIM_EXPIRED: {
+    desc: '（v172，AISLG-365）该待领取资格属于已结束的赛季或当前赛季已结束：待领取资格随换季清空，不能跨季领取。',
+    action: '等待新赛季重新参与活动；旧资格不再可领。',
+  },
+  FAMOUS_HERO_RESERVED: {
+    desc: '（v172，AISLG-365）该全服唯一名将已被其他账号的待领取资格独占保留，不能领取或授予。',
+    action: '换其他名将；待领取期间只有获奖人本人在本季可领取。',
+  },
+  FAMOUS_HERO_CAP_REACHED: {
+    desc: '（v172，AISLG-365）领取待领取名将时本账号名将已达 3 名上限（附 famousCap / famousCount）；失败回滚，待领取资格保留。',
+    action: '先 DISMISS_HERO 解雇一名已有名将腾出名额，再到武将界面手动 CLAIM_PENDING_HERO 领取。',
   },
   GUARD_ASSIGN_DENIED: {
     desc: '（v36，AISLG-115）城守不能同时出征；城守只能任命未随行出征的本账号武将。',
@@ -1120,8 +1140,16 @@ export const ERROR_DOC: Record<ErrorCode, ErrorDoc> = {
     action: '用 GET_ITEMS 刷新目录，把新单价告诉玩家，让玩家重新确认后带新单价重发；不要自动用新价重试。',
   },
   ITEM_NOT_USABLE: {
-    desc: '（v126，AISLG-291；v158 AISLG-342；v168 AISLG-349）USE_ITEM 的 itemId 不是可直接使用的道具（目前支持 advisor_order、truce_card 与 trade_permit；迁城令等由各自玩法协议消耗）。不消耗、不改数据。',
-    action: '仅对 advisor_order、truce_card 或 trade_permit 调用 USE_ITEM；迁城令用 MOVE_CITY。',
+    desc: '（v126，AISLG-291；v158 AISLG-342；v168 AISLG-349；v171 AISLG-364）USE_ITEM 的 itemId 不是可直接使用的道具（目前支持 advisor_order、truce_card、trade_permit、artisan_order 与 harvest_order；迁城令等由各自玩法协议消耗）。不消耗、不改数据。',
+    action: '仅对 advisor_order、truce_card、trade_permit、artisan_order 或 harvest_order 调用 USE_ITEM；迁城令用 MOVE_CITY。',
+  },
+  HARVEST_ORDER_DAILY_LIMIT: {
+    desc: '（v171，AISLG-364）丰收令每日使用额度已满：每账号每个游戏日最多成功使用 10 张（按账号 + 游戏日 + 道具 id 计数，与其它道具独立；所有城池 / 野地目标、玩家与 Agent 共用）。响应附 limit（10）、used、remaining（0）与 resetAt（下次重置时刻 ISO 8601）。不消耗道具、不改动任何数据。',
+    action: '等 resetAt 之后再使用；不要重复重试。可改用其它道具或等待次日额度恢复。',
+  },
+  HARVEST_ORDER_TARGET_INVALID: {
+    desc: '（v171，AISLG-364）丰收令目标不合法：城池模式不是本账号的城池（主城或分城），或野地模式不是本账号已占领的野地（无主 / 他人 / 城池 / NPC 城）。不消耗道具、不改动任何数据。',
+    action: '用 GET_ITEMS 的 harvestOrder.targets.cities / tiles 选择合法目标；目标易主后需重新选择。',
   },
   ADVISOR_ORDER_MAX_DURATION: {
     desc: '（v126 AISLG-291；v163 AISLG-344 改义）幕僚令额外条数已满（总数上限 10 条），或当前无进行中赛季 / 本赛季已结束，使用被拒；响应附 reason（slot_full / season_ended）、seasonEndsAt、remainSeconds、agentSlotUntil、agentSlotCount 与 agentConnLimit。不消耗、不改动。',
@@ -1134,6 +1162,18 @@ export const ERROR_DOC: Record<ErrorCode, ErrorDoc> = {
   TRADE_PERMIT_NO_SEASON: {
     desc: '（v168，AISLG-349）当前无进行中赛季或本赛季已结束，无法使用通商令；响应附 reason（season_ended）、seasonEndsAt、remainSeconds 与 tradePermitUntil。不消耗、不改动。',
     action: '等待新赛季开启后再使用通商令。',
+  },
+  ARTISAN_ORDER_TARGET_INVALID: {
+    desc: '（v170，AISLG-363）能工巧匠令目标无效：建造条目不存在、不属于本账号、与传入的 cityId 不匹配，或建筑类型不是农田 / 伐木场 / 采石场 / 铁矿 / 官府（城墙等不可用）；响应附 buildId 与 reason。不消耗、不改动。',
+    action: '用 GET_STATE / GET_CITIES_STATE 确认自己主城 / 分城的 city.queue 中 status=building 的条目，并只选四种资源建筑或官府。',
+  },
+  ARTISAN_ORDER_TARGET_NOT_ACTIVE: {
+    desc: '（v170，AISLG-363）能工巧匠令目标不是在施工的任务：仅排队（queued）、已完成 / 已取消，或已到 due_at 正等 Worker 自然结算；响应附 buildId 与 reason（queued / completed / cancelled / due）。不消耗、不改动。',
+    action: '只对 status=building 且 dueAt 尚未到达的条目使用；已到期或排队中的任务不要重试。',
+  },
+  ARTISAN_ORDER_DAILY_LIMIT: {
+    desc: '（v170，AISLG-363）本账号本游戏日已成功使用 10 张能工巧匠令，再使用被拒；响应附 itemId、limit、used、remaining 与 resetAt。不扣道具、不消耗次数。',
+    action: '等 resetAt（下一个游戏日）额度恢复后再用，或先用别的加速手段；不要重复重试。',
   },
   CODE_INVALID: {
     desc: '（v109，AISLG-253）兑换码无效：码不存在、输入规范化后不是 16 位（或含字符集外的字符）、所属批次已停用（运营停用后未兑换的码立即失效）。什么都不发，也算一次失败（影响每小时的失败次数限制）。',

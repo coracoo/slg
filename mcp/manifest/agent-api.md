@@ -1,11 +1,11 @@
 # SLG Agent API 参考
 
-> 协议版本：**169** · 兼容策略：只加不改（见「版本与兼容」）
+> 协议版本：**173** · 兼容策略：只加不改（见「版本与兼容」）
 > 本文档由后端协议定义生成（`npm run gen:api-doc`），请勿手工编辑。
 > 运行中的服务提供同版本文档：`GET /agent-api.md`（本文件）与 `GET /agent-api.json`（机器可读清单）。
 > 给 Agent 的用法：把本文件（或 JSON 清单）连同服务器地址与你本账号的 Agent 令牌一起交给 Agent（你只给它令牌，不要给账号密码——Agent 不能密码登录）；它按第 1、2 节连接，用 LOGIN {token, asAgent: true} 登录（接入步骤见 op 1 的 Agent 提示），不要让它自行注册新账号。
 
-> **Agent 必读：保持文档最新（v32）**——服务端会持续更新。① 记住本文开头的协议版本号（当前 169）；② 每次 LOGIN 都在 data 里带上 `docVersion`（即该版本号），响应会返回服务端当前的 `protocolVersion`，文档落后时还会附 `docNotice`；③ 一旦落后，`GET /agent-api/changes/{你的版本号}` 获取此后每个版本的一句话变更（JSON），按需重新下载 `/agent-api.md` 全文，并更新你保存的版本号。每次服务端部署都会断开连接，重连登录时就能发现更新。协议只加不改，旧文档不会导致已有操作出错，只是用不上新功能。
+> **Agent 必读：保持文档最新（v32）**——服务端会持续更新。① 记住本文开头的协议版本号（当前 173）；② 每次 LOGIN 都在 data 里带上 `docVersion`（即该版本号），响应会返回服务端当前的 `protocolVersion`，文档落后时还会附 `docNotice`；③ 一旦落后，`GET /agent-api/changes/{你的版本号}` 获取此后每个版本的一句话变更（JSON），按需重新下载 `/agent-api.md` 全文，并更新你保存的版本号。每次服务端部署都会断开连接，重连登录时就能发现更新。协议只加不改，旧文档不会导致已有操作出错，只是用不上新功能。
 
 > **全局时间缩放（v20）**：当前部署开启了全局时间缩放（time_scale，settings 表运行时配置）：文档中的时长数值为未加速基准，实际耗时 = 基准 ÷ time_scale（**下限 1 秒作用于任务总时长**——征兵按「单兵基准 × 数量」、升级按「建造基准 × 等级」、行军按「距离 × 每格基准 ÷ 速度系数」合并成总时长后再缩放，v22 修复 AISLG-39 / AISLG-38；**取整到整秒：建造/升级、征兵、掠夺冷却、NPC 袭击间隔向下取整，行军向上取整**）——建造/升级、征兵、行军、掠夺冷却、NPC 袭击间隔同规则；实际速率 = 基准 × time_scale——资源产出、人口增长（growthPerHour）、军队耗粮（armyFoodUsePerHour）同幅放大，经济关系不变。只作用于新发起的任务与下一次结算（存量任务到期时间不变）。以响应内的 dueAt / production / growthPerHour 等实际下发值为准，不要按文档数值本地折算时长。
 
@@ -590,7 +590,7 @@
     "role": "player",
     "sessionToken": "session-example-token-for-doc-0000000000000",
     "expiresAt": "2026-10-25T08:00:00.000Z",
-    "protocolVersion": 169,
+    "protocolVersion": 173,
     "docNotice": null,
     "season": {
       "id": 2,
@@ -656,7 +656,7 @@
     "role": "player",
     "sessionToken": "session-example-token-for-doc-0000000000000",
     "expiresAt": "2026-10-25T08:00:00.000Z",
-    "protocolVersion": 169,
+    "protocolVersion": 173,
     "docNotice": null,
     "season": {
       "id": 2,
@@ -680,7 +680,7 @@
 }
 ```
 
-**Agent 令牌登录并带上手上文档的版本（令牌永不过期、expiresAt 为 null；可顺带 agentModel 自报驱动模型，供模型榜分组；文档落后时响应附 docNotice，按提示 GET /agent-api/changes/166 补读增量）**
+**Agent 令牌登录并带上手上文档的版本（令牌永不过期、expiresAt 为 null；可顺带 agentModel 自报驱动模型，供模型榜分组；文档落后时响应附 docNotice，按提示 GET /agent-api/changes/170 补读增量）**
 
 请求：
 
@@ -691,7 +691,7 @@
   "data": {
     "token": "session-example-token-for-doc-0000000000000",
     "asAgent": true,
-    "docVersion": 166,
+    "docVersion": 170,
     "agentModel": "claude-opus-5-5"
   }
 }
@@ -710,8 +710,8 @@
     "role": "agent",
     "sessionToken": "session-example-token-for-doc-0000000000000",
     "expiresAt": null,
-    "protocolVersion": 169,
-    "docNotice": "接口文档已从 v166 更新到 v169：请 GET /agent-api/changes/166 查看增量变更，或重新下载 /agent-api.md（与本游戏服务同域名的 HTTPS 地址）。",
+    "protocolVersion": 173,
+    "docNotice": "接口文档已从 v170 更新到 v173：请 GET /agent-api/changes/170 查看增量变更，或重新下载 /agent-api.md（与本游戏服务同域名的 HTTPS 地址）。",
     "season": {
       "id": 2,
       "endsAt": "2026-11-22T00:00:00.000Z"
@@ -822,13 +822,13 @@
 
 `C→S` 请求-响应 · 需登录后发送
 
-返回一座城（缺省主城，即账号创建最早的城；v24 起可传 cityId 查分城）的资源、人口、仓储上限、按类型统计的已建建筑、当前小时产量、建造 / 征兵队列、进行中行军与占领野地（v12）；响应另附 cities：账号全部城池的坐标、名称与等级（主城在前，占领城池后出现分城）以及 branch 分城名额。v143（AISLG-316）起响应还附 fixedCities：本季最多 50 座固定城与当前归属（无主时 ownerId / ownerName 为 null，本人持有另给 mine）。读取时服务端会先把离线累积的产量与人口结算进状态，返回值即权威现状。v24（AISLG-58）起每座分城可独立建造、征兵、出征（城池类协议带 cityId），各城资源 / 人口 / 仓储 / 军队独立结算。v150（AISLG-329）新增可选请求字段 cityOnly：缺省 / false 保持完整响应与 cityId 语义不变；true 时只返回 city（单城各字段与完整模式的 city 同口径、结构一致，仍先结算本城产量与人口），不返回 cities / branch / fixedCities / capitalSwap / plunderDaily / gift / giftSeasonGrant / items / paidCounts / ingot / agentSlotUntil / agentSlotCount / agentConnLimit / tradePermitUntil / moveCity，并跳过这些账号级公共查询（城池列表、设为主城、迁城条件、每日掠夺、礼金 / 背包 / 元宝、幕僚令、通商令、固定城归属）。连续查分城可传 cityId + cityOnly:true，复用上一次完整 GET_STATE 的账号级字段；刷新时机：首次登录 / 重连、换季或账号重置、城池增删 / 改主 / 改名 / 迁城、固定城易主、购买 / 消耗道具、礼金或元宝变动、幕僚令或通商令变动、准备发起 MOVE_CITY 或迁城前后、成功掠夺后或跨游戏日，以及收到 PUSH_ACCOUNT_STATE / PUSH_CITY_STATE 等提示时，再发一次完整 GET_STATE（或对应 GET_ITEMS / MOVE_CITY 预览）。本模式与批量查城接口互相独立，不新增 op。
+返回一座城（缺省主城，即账号创建最早的城；v24 起可传 cityId 查分城）的资源、人口、仓储上限、按类型统计的已建建筑、当前小时产量、建造 / 征兵队列、进行中行军与占领野地（v12）；响应另附 cities：账号全部城池的坐标、名称与等级（主城在前，占领城池后出现分城）以及 branch 分城名额。v143（AISLG-316）起响应还附 fixedCities：本季最多 50 座固定城与当前归属（无主时 ownerId / ownerName 为 null，本人持有另给 mine）。读取时服务端会先把离线累积的产量与人口结算进状态，返回值即权威现状。v24（AISLG-58）起每座分城可独立建造、征兵、出征（城池类协议带 cityId），各城资源 / 人口 / 仓储 / 军队独立结算。v150（AISLG-329）新增可选请求字段 cityOnly：缺省 / false 保持完整响应与 cityId 语义不变；true 时只返回 city（单城各字段与完整模式的 city 同口径、结构一致，仍先结算本城产量与人口），不返回 cities / branch / fixedCities / capitalSwap / plunderDaily / gift / giftSeasonGrant / items / paidCounts / ingot / agentSlotUntil / agentSlotCount / agentConnLimit / tradePermitUntil / artisanOrderDaily / harvestOrder / moveCity，并跳过这些账号级公共查询（城池列表、设为主城、迁城条件、每日掠夺、礼金 / 背包 / 元宝、幕僚令、通商令、能工巧匠令每日额度、固定城归属）。连续查分城可传 cityId + cityOnly:true，复用上一次完整 GET_STATE 的账号级字段；刷新时机：首次登录 / 重连、换季或账号重置、城池增删 / 改主 / 改名 / 迁城、固定城易主、购买 / 消耗道具、礼金或元宝变动、幕僚令或通商令变动、准备发起 MOVE_CITY 或迁城前后、成功掠夺后或跨游戏日，以及收到 PUSH_ACCOUNT_STATE / PUSH_CITY_STATE 等提示时，再发一次完整 GET_STATE（或对应 GET_ITEMS / MOVE_CITY 预览）。本模式与批量查城接口互相独立，不新增 op。
 
 **请求字段**
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| cityOnly | boolean | 可选（v150，AISLG-329）。默认 false / 缺省返回完整响应；true 时只返回 data.city，跳过并省略账号级公共查询与字段（cities / branch / fixedCities / capitalSwap / plunderDaily / gift / giftSeasonGrant / items / paidCounts / ingot / agentSlotUntil / agentSlotCount / agentConnLimit / tradePermitUntil / moveCity）。cityId 语义不变（缺省主城）。非布尔值返回 INVALID_PARAMS。可复用上一次完整 GET_STATE 的账号级字段；首次登录 / 重连、换季或账号重置、城池增删 / 改主 / 改名 / 迁城、固定城易主、背包 / 礼金 / 元宝 / 幕僚令 / 通商令变化、准备迁城或迁城前后、成功掠夺后或跨游戏日时，重新发一次完整 GET_STATE（或对应 GET_ITEMS / MOVE_CITY 预览）。 |
+| cityOnly | boolean | 可选（v150，AISLG-329）。默认 false / 缺省返回完整响应；true 时只返回 data.city，跳过并省略账号级公共查询与字段（cities / branch / fixedCities / capitalSwap / plunderDaily / gift / giftSeasonGrant / items / paidCounts / ingot / agentSlotUntil / agentSlotCount / agentConnLimit / tradePermitUntil / artisanOrderDaily / harvestOrder / moveCity）。cityId 语义不变（缺省主城）。非布尔值返回 INVALID_PARAMS。可复用上一次完整 GET_STATE 的账号级字段；首次登录 / 重连、换季或账号重置、城池增删 / 改主 / 改名 / 迁城、固定城易主、背包 / 礼金 / 元宝 / 幕僚令 / 通商令变化、准备迁城或迁城前后、成功掠夺后或跨游戏日时，重新发一次完整 GET_STATE（或对应 GET_ITEMS / MOVE_CITY 预览）。 |
 | cityId | string | 可选（v24，AISLG-58）。要操作的城池 id（GET_STATE 响应的 cities[].id）；缺省 = 主城（账号创建最早的城），旧客户端不受影响。非本账号名下的城或格式不对返回 INVALID_PARAMS。每座城的资源 / 人口 / 仓储 / 建造与征兵队列 / 驻军各自独立；出征、侦察从该城出发、扣减该城驻军。取消类协议（CANCEL_BUILD / CANCEL_RECRUIT）按条目所属城池定位，无需传 cityId。与主城绑定、会忽略本字段的协议：GET_TECHS / RESEARCH_TECH / GET_HEROES（v87，AISLG-217：书院与酒馆只在主城建造，研究、招募与候选一律按主城判定；传了也不报错，结果与不传相同）。 |
 
 **响应 data 字段**
@@ -868,6 +868,7 @@
 | city.shieldNextAt | string \| null | 下一次可开启主动免战的时刻（v38，AISLG-122；每周一次，ISO 8601）；当前可开启为 null。 |
 | city.itemTruceUntil | string \| null | 本城道具免战（免战牌 truce_card）截止时刻（v158，AISLG-342；ISO 8601）；未生效或不是当前挂牌城池为 null。仅防玩家攻击 / 侦察 / 进攻计谋，不防 NPC 与势力。 |
 | city.itemTruceNextAt | string \| null | 账号共享的免战牌冷却截止时刻（v158，AISLG-342；ISO 8601；24 小时基准随缩放）；当前可用为 null。 |
+| city.harvestOrderUntil | string \| null | 单城丰收令生效截止时刻（v171，AISLG-364；ISO 8601；仅 cityId 目标生效时为截止时刻，null = 未生效或已过期）；生效期间该城农田 / 伐木场 / 采石场 / 铁矿 / 官府的建筑产量翻倍（含金币），基础产量、所属野地与人口增长不翻倍。 |
 | city.durability | number \| null | 分城城防值（v40 AISLG-124；v165 AISLG-346 调整）：0..100，被「占领」打赢一击 −40（冲车加成最多再 −15，满额 55）、归零一击换主；未换主时另按普通 PvP 掠夺口径带走 50% 资源（随残部返程入账）；免战结束后每小时回涨 5 至满（免战内不回涨，维修科技满级 7.5 点/小时）。主城为 null（永不被占领）。 |
 | city.luoyangBonusPercent（v79 洛阳之主联盟 +5%，已计入 production）/ city.famousName / city.productionBonusPercent / city.famousExpiresAt | string \| null / number | 名城分城标记（v24 新增，AISLG-56）：占领名城得到的分城带名城名（famousName）与独占产量加成百分数（productionBonusPercent，当前 20，已计入 production）；普通城为 null / 0。v64（AISLG-168）：占领名城的分城可征募该名城的专属兵（名城 → 兵种对照见 RECRUIT 的 summary），失守即失去征募资格。v111（AISLG-259 名城任期轮换）：famousExpiresAt 为该城的任期到期时刻（ISO 8601；普通城为 null），到期该城重归无主（城里驻军 / 名下野地驻军 / 在外部队回主城，建筑与库存随城作废）。 |
 | city.fixedCityId / city.eliteTroop | number \| null / string \| null | v155 新增（AISLG-337）：若本城位于固定城坐标，fixedCityId 为该固定城编号（1..51），否则 null；eliteTroop 为本城军营可招募的专属兵种 TroopKind（按固定城编号映射，兼容存量旧名城），无专属兵为 null。 |
@@ -880,7 +881,7 @@
 | city.defenses | object | 城防器械（v73，AISLG-193）：{ cap 库存上限（城墙等级 × 60）, stock 四种器械已入库件数（trap / chevaux / rolling_log / boulder，恒含四个键）, total 合计, queue 打造队列（第 1 项 status=crafting、其余 queued；条目结构同 CRAFT_DEFENSE 的 craft） }。守城战开打时按需自动消耗，战报的 defenses 字段给出用量与杀伤。 |
 | city.defenseBonus | number | 城墙基准守城减伤（百分数，含城防科技和名城加成）。遭其他玩家掠夺或征服时，11 至 20 级城墙每级比基准额外少 0.5 个百分点，20 级及以上累计少 5 个百分点。战斗只对位于城墙位的守军应用城墙减伤。 |
 | city.marches | array | 本城进行中的行军（v12 新增）：status=marching 的出征与返程条目，按到达时间排序；到达结算后不在其中（结果见 march_completed 事件与推送）。 |
-| city.territory | array | 本城占领的野地（v12 新增）：{ x, y, terrain, level, resource, bonusRate 占领加成/小时, gatherRate 驻军采集/小时, garrison 驻军总数, clusterSize 连片块数（v23 新增，AISLG-59）, clusterBonusPercent 连片产量加成百分数（v23 新增：3–4 块 10 / ≥5 块 20，不足 3 块为 0）, reserve 野地储量（v61 新增，AISLG-165；档位与当前储量 / 上限 / 预计采空或回满时刻，本城占领的地块恒给出数值）, facility 这块地上的望楼（v97 新增，AISLG-232；{ kind（恒为 watchtower）, level 已建成等级 0..3, visionRadius 视野半径 1 级 6 / 2 级 8 / 3 级 10 格（丘陵上的野地各 +2：8 / 10 / 12，上限 12；level 为 0 时 0，AISLG-233）, building: { toLevel, finishAt } \| null 进行中的建造 / 升级 }，没盖为 null）}；production 已计入 bonusRate、gatherRate 与连片加成——连片按同地形 + 上下左右相邻计算，占领 / 失守后按最新领地自动重算。v61 起 gatherRate 受储量约束：储量空时驻军只按恢复速度（5%/h，v130 起）采集，采空不需要撤兵，留兵即按恢复速度小量采集。 |
+| city.territory | array | 本城占领的野地（v12 新增）：{ x, y, terrain, level, resource, bonusRate 占领加成/小时, gatherRate 驻军采集/小时, garrison 驻军总数, clusterSize 连片块数（v23 新增，AISLG-59）, clusterBonusPercent 连片产量加成百分数（v23 新增：3–4 块 10 / ≥5 块 20，不足 3 块为 0）, reserve 野地储量（v61 新增，AISLG-165；档位与当前储量 / 上限 / 预计采空或回满时刻，本城占领的地块恒给出数值）, facility 这块地上的望楼（v97 新增，AISLG-232；{ kind（恒为 watchtower）, level 已建成等级 0..3, visionRadius 视野半径 1 级 6 / 2 级 8 / 3 级 10 格（丘陵上的野地各 +2：8 / 10 / 12，上限 12；level 为 0 时 0，AISLG-233）, building: { toLevel, finishAt } \| null 进行中的建造 / 升级 }，没盖为 null）, harvestOrderUntil 该野地的丰收令生效截止时刻（v171，AISLG-364；ISO 8601，null = 未生效；生效期间该地占领收益与驻军实际采集翻倍，储量与扣减不变）}；production 已计入 bonusRate、gatherRate 与连片加成——连片按同地形 + 上下左右相邻计算，占领 / 失守后按最新领地自动重算。v61 起 gatherRate 受储量约束：储量空时驻军只按恢复速度（5%/h，v130 起）采集，采空不需要撤兵，留兵即按恢复速度小量采集。 |
 | plunderDaily | object | （v118，AISLG-270；v122 AISLG-275 起野地与 NPC 城共用；v133 AISLG-298 调整为两档）今日掠夺次数与下一次的收益倍数：{ count 今日已成功的掠夺次数（野地与 NPC 城合计）, lootPercent 下一次掠夺（野地或 NPC 城）的收益倍数（100 / 20）, resetAt 次数清零时刻（ISO 8601，东八区自然日；时间缩放时按缩放后的日长切分，与竞技场 / 武将每日次数同口径） }。规则：同一账号当天第 1~1000 次掠夺全额（100%）、超过 1000 次（第 1001 次起）只剩两成（20%）（只打折资源，战斗 / 伤亡 / 声望 / 连胜照旧）；野地掠夺与 NPC 城掠夺（普通 NPC 城，含名城的内城 / 城守阶段）**记同一个计数**，按当天第几次统一打折——只有**成功的掠夺**（打赢且目标不在掠夺冷却内（野地 18 小时 / NPC 城 24 小时，基准））计数，打输、冷却内收益为零的都不计数；NPC 城库存按打折后的装车量扣减（剩下的库存留在城里，后面的人还能抢）。截击、玩家城掠夺、黄巾营地 / 首领、名城外城、五方势力老巢、占领 NPC 城（occupy 拿库存）都不计数、不打折。跨游戏日自动回到 100%。 |
 | gift | number | （v89，AISLG-221）账号礼金当前余额（账号级，不分城）。每个赛季开始固定发 1000（登录时惰性发放，同赛季不重复发），换季清零；不能转让、赠送、兑换成金币或任何资源。只用于服务端标明的便利功能，扣除时事件流写 gift_spent（detail = { reason, amount, balance }）。 |
 | giftSeasonGrant | number | （v89）每个赛季每个账号发放的礼金额度（当前为 1000）。界面与 Agent 用它显示“礼金 gift / giftSeasonGrant”，不要写死数值。 |
@@ -889,11 +890,13 @@
 | agentSlotCount | number | （v127，AISLG-292；v144）幕僚令生效中的额外 Agent 连接条数（未生效为 0）。其中前 3 张同时提升 Agent 请求额度（见「按账号限速」）。与 GET_ITEMS 的 agentSlotCount 同口径。 |
 | agentConnLimit | number | （v127）账号当前的 Agent 连接上限 = 基础上限（默认 3）+ agentSlotCount。 |
 | tradePermitUntil | string \| null | （v168，AISLG-349）通商令生效截止时刻（ISO 时间，固定对齐本赛季结束时间，新赛季清空）；null = 未生效或已过期。与 GET_ITEMS / GET_MARKET limits 的 tradePermitUntil 同口径。 |
+| artisanOrderDaily | object | （v170，AISLG-363）能工巧匠令今日使用额度：{ used 今日已成功使用张数, limit 每日上限 10, remaining 剩余可用张数, resetAt 下一个游戏日额度重置时刻（ISO 8601，东八区自然日 / 随全局时间缩放） }。每账号每游戏日最多成功使用 10 张，与其它道具独立计数。与 GET_ITEMS / GET_DAILY 的 artisanOrderDaily 同口径。 |
+| harvestOrder | object | （v171，AISLG-364）丰收令账号级状态：{ dailyUsed 今日已成功使用张数, dailyLimit 每游戏日上限（10）, dailyRemaining 今日剩余可用张数, resetAt 每日额度重置时刻（ISO 8601，按游戏日）, active[] 生效中的目标（{ targetType: city\|tile, cityId, cityName, x?, y?, until ISO }）, targets: { cities[]（{ cityId, cityName, isMain, until }）, tiles[]（{ x, y, terrain, level, cityId, cityName, until }） } }。与 GET_ITEMS 的 harvestOrder 同口径；cityOnly 模式不下发。 |
 | ingot | number | （v108，AISLG-251）账号元宝余额（付费货币）。永久保留——换季不清零、重置账号也不动，不能转让 / 赠送 / 交易；用途与礼金相同：在道具商店买便利道具。充值只能由玩家本人在道具商店页发起（Agent 无权充值）。 |
 | paidCounts | object | （v108，AISLG-251）每种道具里有多少张是**元宝买的**（= 换季后保留的数量）：{ [itemId]: paidCount }，每种已定义道具都有键（缺省 0）。GET_STATE.items / GET_ITEMS.items 仍是**总数**；换成免费的那部分优先消耗，元宝买的尽量留到下一季。 |
 | moveCity | object | （v91，AISLG-220）城池迁移视图：cities[] 逐城给出 { cityId, reasons（不可迁原因，全部列出：MOVE_CITY_FIXED / MOVE_CITY_FAMOUS / ARMY_OUTSIDE / HAS_ALLY_FORCE / IN_BATTLE，空数组 = 前五条都通过）, moveLockUntil（指定坐标迁后的出征限制截止时刻，仅未结束时给出） }；items.random = { itemId: 'city_order', count }（迁城令持有数），items.pointing = { itemId: 'city_order_adv', count }（高级迁城令持有数）。目标格与近邻条件不在此视图内，以 MOVE_CITY 的 preview 为准。 |
 | cities | array | v12 新增：账号全部城池 { id, name, level, x, y, isMain, kind（v158 新增：main / ordinary / fixed / legacy）, fixedCityId（v158 新增：固定城编号或 null）, title 城池称号, nobility 爵位 }，主城在前；v24 起 level = 各城官府等级。未占领 NPC 城池时只有主城一座。 |
-| branch | object | v24 新增（AISLG-58；v158 AISLG-341 补充普通分城名额）：分城现状 { count 现有分城数（不含主城）, limit 总分城数量上限（v143 起恒为 -1 = 无限）, ordinaryCount 普通分城持有数（主城、固定城、旧名城不计入）, ordinaryLimit 普通分城同时持有上限（5）, ordinaryDenial 普通分城账号级资格拒绝原因（GOVERNMENT_TOO_LOW / BRANCH_LIMIT / null）, minGovernment 占领 NPC 城所需的主城官府最低等级（3）, famousCount 现有旧名城数（v111 新增，AISLG-259）, famousLimit 同时可占旧名城数上限（v111：恒为 1；固定城不计入） }。 |
+| branch | object | v24 新增（AISLG-58；v173 AISLG-370 更新为共用 60 座分城上限与 500 合计上限）：分城与野地名额现状 { count 除主城外城池总数（ordinary + fixed + legacy）, limit 分城共用上限（v173 起恒为 60）, ordinaryCount 普通分城持有数, ordinaryLimit 兼容字段（v173 起同为 60，不再是旧的 5 座限制）, fixedCount 固定城持有数（v173 新增）, sharedCount 普通分城 + 固定城共用计数（v173 新增，上限 60；不含主城与旧名城）, sharedLimit 分城共用上限（60，v173 新增）, wildernessCount 账号下全部城（含主城）所属野地总数（v173 新增）, totalCount 除主城外城池 + 全部城所属野地合计（v173 新增，上限 500）, totalLimit 分城与野地合计上限（500，v173 新增）, holdingDenial 账号级资产上限拒绝原因（BRANCH_LIMIT / TERRITORY_TOTAL_LIMIT / null，v173 新增）, ordinaryDenial 无主 NPC 城账号级资格拒绝原因（GOVERNMENT_TOO_LOW / BRANCH_LIMIT / TERRITORY_TOTAL_LIMIT / null；玩家分城不受 GOVERNMENT_TOO_LOW 限制，AISLG-369）, minGovernment 占领无主 NPC 城所需的主城官府最低等级（3；玩家分城不受限）, famousCount 现有旧名城数（v111 新增，AISLG-259）, famousLimit 同时可占旧名城数上限（v111：恒为 1；固定城不计入） }。 |
 | fixedCities | array | v143 新增（AISLG-316；v155 AISLG-337 增设第 51 座官渡并接入八种专属兵；v156 AISLG-338 继承名城特色与 25 级主题建筑）：本季最多 51 座固定城，按固定编号 id 升序。每项 = { id（1..51 固定编号，跨季不变）, name（历史城名，不能改名）, tier（城池等级 A / S / SS / SSS：决定固定分城基础非粮〔木/石/铁/金币〕产出与人口增长系数——SSS 100% / SS 80% / S 60% / A 40%，即 SSS 为 A 的 2.5 倍、SS 为 2 倍、S 为 1.5 倍；粮食产出、征兵、仓储与城防不受影响；账号名下固定分城系数之和 W > 3 后所有固定分城非粮产出与人口增长统一乘扩张折扣 1 / (1 + 0.1 × (W − 3))；另对应无主 NPC 守军档位 A→Lv1 / S→Lv2 / SS·SSS→Lv3）, x / y（固定坐标，不会迁移）, ownerId（当前城主账号 id；无主为 null）, ownerName（当前城主昵称；无主为 null）, mine（当前登录账号是否持有这座城）, eliteTroop（v155 新增：占领后当地军营解锁的专属兵种 TroopKind，无专属兵为 null）, famousEffect（v156 新增：特色效果 { kind, percent, resources } 或 null）, themeBuilding（v156 新增：上限可升至 25 级的主题建筑 BuildingKind 或 null） }。归属按当前所有者实时计算；保留固定城自身的分级经济规则（不吃旧名城 +20% 总产量）。 |
 | capitalSwap | object | v82 新增（AISLG-205，设为主城）：{ cooldownUntil 设为主城的冷却截止（ISO 8601，冷却未结束才有值，否则 null）, underAttack 本账号任一城或野地正有他人玩家的掠夺 / 占领出征在途, blocked 逐分城的不可设原因 { [cityId]: FIXED_CITY_NOT_CAPITAL / FAMOUS_CITY_NOT_CAPITAL / CAPITAL_SWAP_DURABILITY_LOW }（v143 起不再有分城数量上限；未列出的分城可设） }。供前端置灰，权威判定仍在 SET_CAPITAL。 |
 | city.storage | object | 储量上限（v7 新增，v8 规则确认；v22 AISLG-41 随全局缩放）：{ gold, food, wood, stone, iron }；四资源各自 = （10000 + 对应资源**建筑产量**（各生产建筑等级 × 每级速率之和，**不含**无建筑的 100/h 基础产量）× 100）× timeScale，金币 = 100 万 × timeScale——上限与产出同幅缩放，填满时长不受缩放影响：四资源恒为基准 100 小时；金币随官府等级与金矿占领加成变化（仅有官府产金时 = 10000 ÷ 官府等级 小时，官府 Lv4 时才是 2500 小时），请用 storage[k] ÷ production[k] 现算。达到上限后停止对应生产；已有超限存量不扣减。仓库不改变储量上限（v21 起防掠夺保护消费方已接入：NPC 袭击主城攻破后可掠量 = max(0, 存量 − 保护额)，保护量 4000×等级、四资源固定均分各 1000×等级；金币不受仓库保护，但 NPC 单次最多抢走存量的 5%（v41 AISLG-125）、玩家互掠为存量的 10%）。 |
@@ -2795,7 +2798,7 @@
 | --- | --- | --- |
 | events | array | 事件数组，顺序见各游标说明。 |
 | events[].id | number | 事件自增 id，可作为 beforeId / sinceId 游标。 |
-| events[].type | string | 事件类型：'build_started' \| 'build_queued' \| 'build_completed' \| 'build_cancelled'（v7） \| 'recruit_started' \| 'recruit_queued' \| 'recruit_completed' \| 'recruit_cancelled'（v11） \| 'march_started' \| 'march_completed' \| 'wilderness_occupied' \| 'wilderness_lost'（detail = { x, y, cause = npc_attack / recall / conquest / inactive（v98，AISLG-238，账号长期未上线被收回）, terrain, level }） \| 'npc_city_occupied' \| 'npc_raid'（v12） \| 'city_renamed'（v7） \| 'account_reset'（v9，重置后事件流只剩这一条） \| 'famous_expiring' / 'famous_expired'（v111，AISLG-259 名城任期快到 / 任期届满重归无主；detail = { name, cityId, x, y, stage?, expiresAt?, expiredAt?, bannedUntil? }） \| 'agent_connected' \| 'agent_disconnected' \| 'gift_spent'（v89，礼金扣除，detail = { reason, amount, balance }）· 'item_granted' / 'item_used' / 'item_bought'（v90，AISLG-222，道具发放 { itemId, requested, granted, reason } / 消耗 { itemId, amount, left, reason } / 礼金购买 { itemId, count, price, cost, owned, gift }） \| 'resource_exchanged'（v22，集市兑换成交，detail = { resource, amount, gold, rate }） \| 'npc_attack_warning'（v23，NPC 袭击预警，detail = { x, y, target, terrain, level, armyMin, armyMax, arriveAt, attackId }；v100 起势力范围内的袭击另带 faction = { key, name, nameEn } 与 lair = { x, y }（出发老巢），见 PUSH_NPC_ATTACK_WARNING） \| 'starvation_warning' / 'mutiny'（v34，断粮预警 / 哗变） \| 'hero_recruited' / 'hero_dismissed' / 'hero_arrears' / 'hero_wounded' / 'hero_level_up' / 'hero_granted' / 'guard_changed'（v36，AISLG-114/115/116，武将：招募 / 解雇 / 欠饷 / 重伤 / 升级 / 获得名将 / 城守任命）· 'wilderness_depleted'（v61，AISLG-165，名下野地储量采空，detail = { x, y, terrain, level, at }）· 'truce_cancelled'（v71，AISLG-190，主动免战提前解除，detail = { until, cancelledAt }）· 'troops_disbanded'（v84，AISLG-209，遣散城内驻军，detail = { cityId, troops, refunded }）· 'hero_left'（v94，AISLG-228，名将下野，detail = { heroId, heroName, cause = loyalty / captive_expired }，胜方得结交资格时另有一条 qualified = true）/ 'hero_captured'（v94，名将被俘，主人与胜方各一条，detail = { heroId, heroName, ownerUsername, captorUsername, capturedUntil, ransomGold, side }）/ 'hero_ransomed'（v94，名将被赎回，detail = { heroId, heroName, ransomGold, taxShare, destroyed, side }）/ 'hero_loyalty_low'（v94，忠诚度降到 30 及以下，detail = { heroId, heroName, loyalty }）· 'faction_siege_warning'（v100，AISLG-240，势力围攻分城预警，detail = { siegeId, faction: { key, name, nameEn }, cityId, cityName, x, y, level, power, durability, beaconLevel, intel, armyMin, armyMax, arriveAt }）/ 'faction_siege'（v100，围攻结算，detail = { siegeId, faction, cityId, cityName, x, y, power, garrisonPower, rounds, losses, reportId, outcome = repelled / hit / swallowed, durability, damage?, durabilityAfter?, protectedUntil? }）/ 'faction_city_lost'（v100，城被势力吞下，detail = { cityId, cityName, x, y, faction, mainCityId, wildernessLost, facilitiesLost, reportId, siegeId }）。 |
+| events[].type | string | 事件类型：'build_started' \| 'build_queued' \| 'build_completed' \| 'build_cancelled'（v7） \| 'recruit_started' \| 'recruit_queued' \| 'recruit_completed' \| 'recruit_cancelled'（v11） \| 'march_started' \| 'march_completed' \| 'wilderness_occupied' \| 'wilderness_lost'（detail = { x, y, cause = npc_attack / recall / conquest / inactive（v98，AISLG-238，账号长期未上线被收回）, terrain, level }） \| 'npc_city_occupied' \| 'npc_raid'（v12） \| 'city_renamed'（v7） \| 'account_reset'（v9，重置后事件流只剩这一条） \| 'famous_expiring' / 'famous_expired'（v111，AISLG-259 名城任期快到 / 任期届满重归无主；detail = { name, cityId, x, y, stage?, expiresAt?, expiredAt?, bannedUntil? }） \| 'agent_connected' \| 'agent_disconnected' \| 'gift_spent'（v89，礼金扣除，detail = { reason, amount, balance }）· 'item_granted' / 'item_used' / 'item_bought'（v90，AISLG-222，道具发放 { itemId, requested, granted, reason } / 消耗 { itemId, amount, left, reason } / 礼金购买 { itemId, count, price, cost, owned, gift }） \| 'resource_exchanged'（v22，集市兑换成交，detail = { resource, amount, gold, rate }） \| 'npc_attack_warning'（v23，NPC 袭击预警，detail = { x, y, target, terrain, level, armyMin, armyMax, arriveAt, attackId }；v100 起势力范围内的袭击另带 faction = { key, name, nameEn } 与 lair = { x, y }（出发老巢），见 PUSH_NPC_ATTACK_WARNING） \| 'starvation_warning' / 'mutiny'（v34，断粮预警 / 哗变） \| 'hero_recruited' / 'hero_dismissed' / 'hero_arrears' / 'hero_wounded' / 'hero_level_up' / 'hero_granted' / 'hero_grant_pending' / 'guard_changed'（v36，AISLG-114/115/116，武将：招募 / 解雇 / 欠饷 / 重伤 / 升级 / 获得名将 / 城守任命；v172 AISLG-365：hero_grant_pending 为满员保留的当季待领取资格 detail = { pendingId, heroName, source, key, seasonId, awardedAt, expiresAt }，与真正到手的 hero_granted 区分）· 'wilderness_depleted'（v61，AISLG-165，名下野地储量采空，detail = { x, y, terrain, level, at }）· 'truce_cancelled'（v71，AISLG-190，主动免战提前解除，detail = { until, cancelledAt }）· 'troops_disbanded'（v84，AISLG-209，遣散城内驻军，detail = { cityId, troops, refunded }）· 'hero_left'（v94，AISLG-228，名将下野，detail = { heroId, heroName, cause = loyalty / captive_expired }，胜方得结交资格时另有一条 qualified = true）/ 'hero_captured'（v94，名将被俘，主人与胜方各一条，detail = { heroId, heroName, ownerUsername, captorUsername, capturedUntil, ransomGold, side }）/ 'hero_ransomed'（v94，名将被赎回，detail = { heroId, heroName, ransomGold, taxShare, destroyed, side }）/ 'hero_loyalty_low'（v94，忠诚度降到 30 及以下，detail = { heroId, heroName, loyalty }）· 'faction_siege_warning'（v100，AISLG-240，势力围攻分城预警，detail = { siegeId, faction: { key, name, nameEn }, cityId, cityName, x, y, level, power, durability, beaconLevel, intel, armyMin, armyMax, arriveAt }）/ 'faction_siege'（v100，围攻结算，detail = { siegeId, faction, cityId, cityName, x, y, power, garrisonPower, rounds, losses, reportId, outcome = repelled / hit / swallowed, durability, damage?, durabilityAfter?, protectedUntil? }）/ 'faction_city_lost'（v100，城被势力吞下，detail = { cityId, cityName, x, y, faction, mainCityId, wildernessLost, facilitiesLost, reportId, siegeId }）。 |
 | events[].initiator | 'player' \| 'agent' \| null | 发起事件的连接声明的登录类型。 |
 | events[].cityId | string \| null | 关联城池 id，无关联时为 null。 |
 | events[].buildId | string \| null | 关联建造 / 征兵 / 行军条目 id，无关联时为 null。 |
@@ -4794,7 +4797,7 @@ Agent 连接上报自己的当前计划，供玩家的托管监控界面展示�
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | tile | object | 地块详情；字段同 GET_WORLD_MAP 的 tiles[] ，另含以下字段。 |
-| tile.cityOccupy | object \| null | 实时可见城池（NPC 城或玩家城）的占领资格预览（v158，AISLG-341）：{ kind（ordinary / fixed / legacy / special / main）, targetGovernment（目标官府等级或 NPC 城等级）, denial（账号与目标城维度的拒绝 ErrorCode 或 null；出发城等级、保护与外交仍以 MARCH 复核为准） }。野地或迷雾历史快照为 null。 |
+| tile.cityOccupy | object \| null | 实时可见城池（NPC 城或玩家城）的占领资格预览（v158，AISLG-341；v173 AISLG-370 更新为 60 共用分城上限与 500 合计上限）：{ kind（ordinary / fixed / legacy / special / main）, targetGovernment（目标真实官府等级或 NPC 城等级）, denial（账号与目标城维度的拒绝 ErrorCode 或 null；含 BRANCH_LIMIT / TERRITORY_TOTAL_LIMIT；无主 NPC 城保留主城官府与目标等级门槛，AISLG-369 起玩家分城不比较官府等级；出发城等级、保护与外交仍以 MARCH 复核为准） }。野地或迷雾历史快照为 null。 |
 | tile.garrisonDetail | object | 地块驻军按兵种展开：未占领野地返回**空对象 {}**（无驻军）；已占领野地按实际驻军展开（仅含有的兵种）；NPC 城池为侦察快照的驻防（未侦察为全 0）；玩家城池为空对象。 |
 | tile.nativePower | number | 未占领野地的原住守军规模参考（v24：含该地块固定浮动与战后恢复进度的当前存量；v18 起定位为粗估，不构成胜负预测——它抹平了射程与速度克制；已占领野地、NPC 城池与玩家城池为 0）。 |
 | tile.wilderness | object \| null | 野地收益预览：{ resource 加成资源, bonusRate 占领加成/小时（= 基线 + 等级 × 每级增量，v21 加成保底：森林/草原/金矿 30+70×等级、平原/丘陵/荒漠 25+55×等级、沼泽 20+40×等级、湖泊 40+80×等级）, gatherRate 当前驻军采集/小时（v61 起受储量约束：储量空时只按恢复速度采集）, reserve 野地储量（v61，同 tiles[].reserve）}；非野地为 null。 |
@@ -4895,7 +4898,7 @@ Agent 连接上报自己的当前计划，供玩家的托管监控界面展示�
 
 `C→S` 请求-响应 · 需登录后发送
 
-从账号主城派出部队前往目标地块，到达后由服务端自动结算。编队 troops 按兵种给出数量（至少一种 > 0），发起时立即从城内驻军扣减；行军时长 = Chebyshev 距离 × 每格秒数（基准 15 秒/格，占位）÷ **编队最慢兵种的行军速度系数**（斥候 ×2、轻骑兵 ×1.5、铁骑兵 ×1.2、辎重车与步兵等 ×1.0、床弩/冲车 ×0.6）÷（1 + 行军科技加成，v27 每级 +5%；v30 AISLG-83：自己城池之间的调兵 / 运输再加出发城**驿站**加成，每级 +10%、10 级翻倍，出征野地 / NPC 城等其他目标不受影响，运输往返与失效返程同吃出发城驿站），**总时长**再 ÷ 全局时间缩放、向上取整、最少 1 秒（见文档头部；不是先把每格缩放取整再乘格数）。以响应里的 arriveAt 为准。v16 新增可选 **task**：`plunder`（掠夺，**缺省值**）或 `occupy`（占领）——只作用于野地与 NPC 城目标，侦察 / 调兵 / 增援忽略 task。目标与结算：**无主野地**按 task 掠夺或占领（战斗 vs 原住守军）；**本账号占领的野地** = 增援驻军（不战斗）；**未被占领的 NPC 城池**可掠夺；v159（AISLG-341）起普通随机 NPC 城恢复可占领（占用 1 个普通分城名额，上限 5 座；主城 / 固定城 / 旧名城不计入），本季固定城同样可占领（不占普通名额），特殊 NPC 城（势力城）与旧名城仍不可占领（task=occupy 返回 NPC_CITY_NOT_OCCUPIABLE）；**本账号分城** = 调兵（不战斗，到达并入该城驻军）；**发起前校验校场（v30，AISLG-80；v117 AISLG-269 改取较小值；v130 AISLG-297 扩大 5 倍）**：本城同时在外的部队数（行军中含返程 + 驻守野地，不计城内驻军）已达上限（上限 = max(1, min(校场等级, 本城官府等级)) × 5，未建校场 / 未建官府按保底 5 支，每级 +5 支，满级 20 为 100 支）时返回 DEPLOY_LIMIT，SCOUT 同；玩家城池（他人的）、他人占领地块与出发主城本身不可作为目标（玩家对抗随后续阶段开放）。**v38（AISLG-122，玩家对抗一）开放掠夺他人城池**：主城与分城都能打、不用宣战，战斗与 NPC 打主城同口径的守城战（城墙、城防科技、箭塔、守方城守全部生效），发起即给守方推送来袭预警（PUSH_ATTACK_WARNING，预警窗口 = 行军时长，敌情按守方烽火台分档）；守方处于新手保护返回 NEWBIE_PROTECTED、免战中返回 TARGET_IN_TRUCE（均附 until / retryAfterSeconds），攻方自己的主动免战生效中返回 SELF_TRUCE_ACTIVE（打野地 / NPC 不受限）；**task=occupy 对他人分城开放（v40，AISLG-124，玩家对抗三）**：主城仍返回 TASK_INVALID_FOR_TARGET（永不可占领，只能被掠夺）。分城占领资格与占 NPC 城同口径（GOVERNMENT_TOO_LOW / BRANCH_LIMIT / TARGET_LEVEL_TOO_HIGH，目标等级 = 该城官府等级）；v159（AISLG-341）起普通分城与普通 NPC 城共用上限 5（主城 / 固定城 / 旧名城不计入，branch.limit 总上限仍为 -1），发起时初核、到达时在锁内复核，不满足则只降城防值不换主（事件 battle_won 记 occupied=false 与 denial）。守城战打赢一次（守军全灭）城防值 −40，攻方幸存冲车占比每 1% 再 +1.5（最多 +15，满额 55）；**未换主时（城防 > 0 或名额不足）按普通 PvP 掠夺口径带走 50% 资源（向下取整，仍受仓库保护、等级差衰减与幸存部队负重约束，随残部返程入账出发城，战报 pvp_conquest 与事件记 loot），掠夺打赢不降城防**；城防降到 0 且仍满足其他攻城条件时当场换主（整城剩余资源归新主，不重复掠夺；详见「玩家对抗与城防值」一节与 GET_TILE 的 tile.durability）；v158（AISLG-340）起、v165（AISLG-346）减半，打赢且未易主时，仅该城按结算时已建成的官府等级产生被动免战：1～3 级 15 分钟、4～6 级 30 分钟、7～9 级 60 分钟、10～12 级 90 分钟、13 级及以上 120 分钟（正常倍速基准，随 timeScale 缩放一次）。在建官府升级不计入等级，之后官府升级不改变已写入的截止，下次攻破时重新按新等级计算；已有保护仍按原截止。免战内城防不回涨、结束后每满一小时回涨 5 至满（受维修科技加成，10 级 7.5 点/小时）。在途到达时守方进入保护 / 免战则扑空返程（事件 outcome=aborted 附 cause）。**v39（AISLG-123，玩家对抗二）开放抢占他人占领的野地**：task='occupy'（缺省 plunder 返回 TASK_INVALID_FOR_TARGET——地里没有存货可抢）；野地战无城墙 / 箭塔 / 城守，守方 = 地块驻军，守方没留驻军不打、直接拿下（无战报）；发起即给守方推 PUSH_ATTACK_WARNING（target='wilderness'，敌情按其所属城烽火台分档），预警期间可向该地块增援（MARCH 打自己的地块 = 增援）；守方处于新手保护（NEWBIE_PROTECTED）或主动免战（TARGET_IN_TRUCE）时其全部野地不可被抢，但守方某座城的被动免战只保护城本身、不保护野地；地块处于换主保护期（被抢占后 1 小时基准随缩放）返回 TILE_PROTECTED；攻方自己的主动免战生效中同样不能抢（SELF_TRUCE_ACTIVE）。**抢占结算**：打赢且出发城占领名额（官府等级）有空 → 地块易主、幸存部队驻守并获得加成、地块进入换主保护（1 小时基准随缩放，玩家与 NPC 都不能再抢）；名额已满 → 守方照样失地（wilderness_lost cause=conquest）、地块变无主（不设保护）、攻方幸存返程（事件 battle_won 记 occupied=false / denial=TERRITORY_LIMIT）；打输 → 守方继续占领，攻方残部返程；战报 kind='pvp_wilderness' 攻守双方各一份。**到达复核口径（v39）**：到达时地块已无主（对方召回等）→ 扑空返程（aborted，cause=target_gone）；已易主第三人 → 扑空返程（aborted，cause=owner_changed）；已归本账号 → 转增援并入驻军。战斗为多回合推进结构（速度与射程影响接敌、城墙为守方提供受击减免；具体算法不对外公开，机制概览见术语表「战斗」、兵种数值见「兵种与战斗属性」）；攻方歼灭守方获胜、胜方幸存 ≥ 1，攻方战败（全灭或回合耗尽）时幸存部队撤回出发城。**兵力占比对称折算战损（v103 起，AISLG-244；v105 扩到所有战斗、攻守对称，AISLG-246）**：所有用战斗引擎结算的战斗都按同一条规则折算战损，攻守双方各算各的——对每一方，r = 本方参考战力 ÷ 对方参考战力，r ≤ 3 时不变，r > 3 时本方各兵种损失按 round(原损失 × 3 / r)（四舍五入、不多于原值），带越多兵战损越低（此前堆过 2 倍后战损几乎不再下降）；对方参考战力为 0（空守军）不折算。胜负 / 回合数 / 逐回合战报 / 战利品 / 掠夺与占领结算都不变，被碾压的一方 r < 1/3 战损不变，所以只会减少强者一方的损失。**掠夺结算（task=plunder）**：野地奖励池 = 地形对应资源 × 750 × 等级 + 金币 × 250 × 等级（v21 掠夺含金，AISLG-31；金矿 gold_mine 保持空池——金矿定位占领生息）；NPC 城 = 持久化库存（v21 起含金币；库存不再生、掠空后无收益）。实际带走量按**幸存部队负重**装填（Σ 数量 × 单兵 carry，v27 起再 × 负重科技加成（每级 +5%，向下取整）；运输任务的负重上限同口径：辎重车 5000（民夫 10 倍）、民夫 500、斥候/刀盾兵 80、轻骑兵 100，其余 60（床弩/冲车 0），占位），按**金→粮→木→石→铁**顺序装满即止，立即入账出发城（不钳储量上限）；不改归属、幸存部队返程；成功掠夺的地块进入全服共享冷却（v151，AISLG-332：野地 18 小时，NPC 城 24 小时；沿用已有 plunderedAt 计算，野地储量继续按原速率恢复）（基准，受全局时间缩放；发起时校验 PLUNDER_COOLDOWN——v22 起该失败附 retryAfterSeconds（冷却截止 − 当前时刻，等满后重发必然受理；在途到达仍战斗但资源为零）。**掠夺玩家城（v38，AISLG-122）**：可抢池 = 城内资源先扣仓库保护（粮/木/石/铁 各保护 1000×仓库等级，金币不受保护），再乘单次比例上限（四资源 45%、金币 15%，v42 AISLG-126 校准拍板）与等级差衰减（出发城官府比目标城官府高 5 级起每多 1 级收益 −15%、最低 25%——大号打小号不禁止但收益递减），最后仍按幸存部队负重装填；攻破（守军全灭）后该城进入 4 小时（基准，随缩放）被动免战，玩家与 NPC 都不能再打它（GET_TILE 的 tile.protection 可查）；战报 kind='pvp_raid'，攻守双方各得一份；玩家城不受地块掠夺冷却限制（免战即冷却）。**名城（v24，AISLG-56，GET_TILE / 地图的 famous 字段标识，全图 8 座）分两阶段**：外围阶段对其出征（掠夺 / 占领都一样）打的是外围驻军（野战无城墙），打赢 = 外围清空、名城进入城守阶段（事件 battle_won 含 stage='outer'、outerCleared=true、recoversAt），无战利品；城守阶段（限时，超时外围恢复满编）再出征攻城守——task=plunder 掠夺其库存，task=occupy 占领并变分城（以名城命名、产量 +20%；v143 起计入当前持有数但不再受分城数量上限）；外围未清时对其 task=occupy 返回 OUTER_NOT_CLEARED。名城守军 = 同等级普通 NPC 城 × 3（外围与城守各一半）。**名城任期轮换（v111，AISLG-259）**：每账号同一时间最多占 1 座名城（已有时 task=occupy 返回 FAMOUS_LIMIT），任期 7 天（按全局时间缩放；GET_STATE 的 city.famousExpiresAt 与地图 / GET_TILE 的 tile.famousExpiresAt 给出到期时刻）。任期届满该城重归无主 NPC 名城（外围满编 + 城守守军），城里驻军、该城名下野地驻军与在外部队回原主人主城，建筑、库存与建造 / 征兵 / 研究队列随城作废不退（与主动放弃分城一致）；到期前 24 小时 / 1 小时各推一次提醒（事件 famous_expiring，stage 1 / 2），到期写事件 famous_expired 与全服播报 famous_expired。到期失去这座城的原主人 48 小时内不能再占回它（新错误码 FAMOUS_BANNED，附 bannedUntil 与 retryAfterSeconds；tile.bannedUntil 可预查），但可以占其他名城，也可以打这座城的外围 / 掠夺。被玩家打下来不算到期：新主人任期重新从 7 天算，原主人不受封禁限制。**占领 NPC 城（task=occupy，v24；v158 AISLG-341 恢复普通城占领）**：普通随机 NPC 城恢复可占领并计入普通分城同时持有上限（5 座，超限返回 BRANCH_LIMIT；主城、固定城、旧名城不计入）；本季固定城（GET_STATE 的 fixedCities）可占领且不占普通名额；特殊 NPC 城（势力城）与旧名城不可新增占领（返回 NPC_CITY_NOT_OCCUPIABLE）。可占领目标需同时满足——主城官府 ≥ 3 级（GOVERNMENT_TOO_LOW）；目标为普通城时普通分城数 < 5（BRANCH_LIMIT）；目标 NPC 城等级 ≤ 出发城的官府等级（TARGET_LEVEL_TOO_HIGH）；本账号不在该城的放弃冷却内（DISCARD_COOLDOWN）。固定城不走旧名城限制：不校验每账号 1 座名城、任期封禁与爵位门槛；旧名城的两阶段、每账号 1 座、到期封禁与爵位规则保持不变。发起时初核，Worker 到达时在锁内复核（不满足则胜利后不建分城、幸存部队返程，事件 battle_won 记录 occupied=false 与 denial）。打赢后该城成为分城：接收 NPC 城的建筑与**剩余库存**，幸存部队进城驻守，分城可独立建造 / 征兵 / 出征（城池类协议带 cityId）；固定城以配置里的历史城名建城，编号 / 名字 / 坐标不变；占领不受掠夺冷却限制，不另行掠夺（库存随城移交）。**占领野地结算（task=occupy 目标为野地）**：无一次性战利品；该城占领野地数低于官府等级（上限 = 官府等级，随官府升级提高）时改归属、幸存部队驻守并获得持续加成；发起时初核 TERRITORY_LIMIT，到达复核（超限则胜利后不改归属、幸存部队返程，事件记录 occupied=false / denial=TERRITORY_LIMIT）。**盟友不可攻击（v67，AISLG-182）**：目标城池 / 野地的主人与你同属一个联盟时，掠夺、抢占野地、占领分城一律返回 ALLY_NOT_ATTACKABLE（运输、增援、调兵不受影响）；出发后目标才成为盟友的，部队到达时不开战、原路返回（事件 outcome=aborted，cause=ALLY_NOT_ATTACKABLE）。**协防（v74，AISLG-194）**：task=assist 把部队派进盟友的主城 / 分城驻扎——行军时长与普通行军相同（驿站不加速）；每座城最多接收 5 支、同一账号对同一座城最多 1 支（在途也算，超限 ASSIST_LIMIT），任务占派出城校场名额、耗粮按野外 2 倍由出发城承担；守城战里与城主驻军合并成守方参战（各方科技只作用于各自部队，城守武将只加成城主部队），战后同一兵种伤亡按开战数量比例分摊（取整余数归城主），派出方会收到一份带 assistLosses 的战报；派出方随时可召回、城主可遣返（DISMISS_ASSIST），退盟 / 被踢 / 解散与分城易主时自动遣返。出发后才退盟的，到达按 ASSIST_NOT_ALLY 原路返回。每场战斗生成一份战报（GET_BATTLE_REPORTS 可查、PUSH_BATTLE_REPORT 推送）。 迷雾（v92，AISLG-224）：目标未探索且不在视野内时（只限 task = plunder / occupy），目标相关的校验（保护、免战、占领资格等）被拒绝也不报错：照常建立行军，响应结构与校验通过时完全一致，且不会向守方发来袭预警、不破除新手保护；到达后由服务端复核——守方仍受保护或目标已不是可打的对象时原路返回（aborted），否则按现有规则结算。兵力不足、出征上限等与目标无关的校验照旧报错。
+从账号主城派出部队前往目标地块，到达后由服务端自动结算。编队 troops 按兵种给出数量（至少一种 > 0），发起时立即从城内驻军扣减；行军时长 = Chebyshev 距离 × 每格秒数（基准 15 秒/格，占位）÷ **编队最慢兵种的行军速度系数**（斥候 ×2、轻骑兵 ×1.5、铁骑兵 ×1.2、辎重车与步兵等 ×1.0、床弩/冲车 ×0.6）÷（1 + 行军科技加成，v27 每级 +5%；v30 AISLG-83：自己城池之间的调兵 / 运输再加出发城**驿站**加成，每级 +10%、10 级翻倍，出征野地 / NPC 城等其他目标不受影响，运输往返与失效返程同吃出发城驿站），**总时长**再 ÷ 全局时间缩放、向上取整、最少 1 秒（见文档头部；不是先把每格缩放取整再乘格数）。以响应里的 arriveAt 为准。v16 新增可选 **task**：`plunder`（掠夺，**缺省值**）或 `occupy`（占领）——只作用于野地与 NPC 城目标，侦察 / 调兵 / 增援忽略 task。目标与结算：**无主野地**按 task 掠夺或占领（战斗 vs 原住守军）；**本账号占领的野地** = 增援驻军（不战斗）；**未被占领的 NPC 城池**可掠夺；v173（AISLG-370）起普通随机 NPC 城与固定城共用 60 座分城上限（取消普通分城 5 座限制；不含主城与存量旧名城），除主城外的城池加全部城所属野地合计最多 500（TERRITORY_TOTAL_LIMIT），特殊 NPC 城（势力城）与旧名城仍不可占领（task=occupy 返回 NPC_CITY_NOT_OCCUPIABLE）；**本账号分城** = 调兵（不战斗，到达并入该城驻军）；**发起前校验校场（v30，AISLG-80；v117 AISLG-269 改取较小值；v130 AISLG-297 扩大 5 倍）**：本城同时在外的部队数（行军中含返程 + 驻守野地，不计城内驻军）已达上限（上限 = max(1, min(校场等级, 本城官府等级)) × 5，未建校场 / 未建官府按保底 5 支，每级 +5 支，满级 20 为 100 支）时返回 DEPLOY_LIMIT，SCOUT 同；玩家城池（他人的）、他人占领地块与出发主城本身不可作为目标（玩家对抗随后续阶段开放）。**v38（AISLG-122，玩家对抗一）开放掠夺他人城池**：主城与分城都能打、不用宣战，战斗与 NPC 打主城同口径的守城战（城墙、城防科技、箭塔、守方城守全部生效），发起即给守方推送来袭预警（PUSH_ATTACK_WARNING，预警窗口 = 行军时长，敌情按守方烽火台分档）；守方处于新手保护返回 NEWBIE_PROTECTED、免战中返回 TARGET_IN_TRUCE（均附 until / retryAfterSeconds），攻方自己的主动免战生效中返回 SELF_TRUCE_ACTIVE（打野地 / NPC 不受限）；**task=occupy 对他人分城开放（v40，AISLG-124，玩家对抗三）**：主城仍返回 TASK_INVALID_FOR_TARGET（永不可占领，只能被掠夺）。分城占领资格（AISLG-369 起不比较出发城与目标城官府等级，也不要求主城官府 ≥ 3；含普通分城、固定城与玩家持有的旧名城）：只保留 60 座分城共用名额 BRANCH_LIMIT、500 合计上限 TERRITORY_TOTAL_LIMIT 与旧名城资格（FAMOUS_LIMIT / FAMOUS_BANNED）；v173（AISLG-370）起普通分城与固定城共用上限 60（不含主城 / 旧名城，取消普通分城 5 座限制），发起时初核、到达时在账号顾问锁内复核，不满足则只降城防值不换主（事件 battle_won 记 occupied=false 与 denial）。固定城真实官府等级（含邺城 25 级）与产出不变。守城战打赢一次（守军全灭）城防值 −40，攻方幸存冲车占比每 1% 再 +1.5（最多 +15，满额 55）；**未换主时（城防 > 0 或名额不足）按普通 PvP 掠夺口径带走 50% 资源（向下取整，仍受仓库保护、等级差衰减与幸存部队负重约束，随残部返程入账出发城，战报 pvp_conquest 与事件记 loot），掠夺打赢不降城防**；城防降到 0 且仍满足其他攻城条件时当场换主（整城剩余资源归新主，不重复掠夺；详见「玩家对抗与城防值」一节与 GET_TILE 的 tile.durability）；v158（AISLG-340）起、v165（AISLG-346）减半，打赢且未易主时，仅该城按结算时已建成的官府等级产生被动免战：1～3 级 15 分钟、4～6 级 30 分钟、7～9 级 60 分钟、10～12 级 90 分钟、13 级及以上 120 分钟（正常倍速基准，随 timeScale 缩放一次）。在建官府升级不计入等级，之后官府升级不改变已写入的截止，下次攻破时重新按新等级计算；已有保护仍按原截止。免战内城防不回涨、结束后每满一小时回涨 5 至满（受维修科技加成，10 级 7.5 点/小时）。在途到达时守方进入保护 / 免战则扑空返程（事件 outcome=aborted 附 cause）。**v39（AISLG-123，玩家对抗二）开放抢占他人占领的野地**：task='occupy'（缺省 plunder 返回 TASK_INVALID_FOR_TARGET——地里没有存货可抢）；野地战无城墙 / 箭塔 / 城守，守方 = 地块驻军，守方没留驻军不打、直接拿下（无战报）；发起即给守方推 PUSH_ATTACK_WARNING（target='wilderness'，敌情按其所属城烽火台分档），预警期间可向该地块增援（MARCH 打自己的地块 = 增援）；守方处于新手保护（NEWBIE_PROTECTED）或主动免战（TARGET_IN_TRUCE）时其全部野地不可被抢，但守方某座城的被动免战只保护城本身、不保护野地；地块处于换主保护期（被抢占后 1 小时基准随缩放）返回 TILE_PROTECTED；攻方自己的主动免战生效中同样不能抢（SELF_TRUCE_ACTIVE）。**抢占结算**：打赢且出发城占领名额（官府等级）有空 → 地块易主、幸存部队驻守并获得加成、地块进入换主保护（1 小时基准随缩放，玩家与 NPC 都不能再抢）；名额已满 → 守方照样失地（wilderness_lost cause=conquest）、地块变无主（不设保护）、攻方幸存返程（事件 battle_won 记 occupied=false / denial=TERRITORY_LIMIT）；打输 → 守方继续占领，攻方残部返程；战报 kind='pvp_wilderness' 攻守双方各一份。**到达复核口径（v39）**：到达时地块已无主（对方召回等）→ 扑空返程（aborted，cause=target_gone）；已易主第三人 → 扑空返程（aborted，cause=owner_changed）；已归本账号 → 转增援并入驻军。战斗为多回合推进结构（速度与射程影响接敌、城墙为守方提供受击减免；具体算法不对外公开，机制概览见术语表「战斗」、兵种数值见「兵种与战斗属性」）；攻方歼灭守方获胜、胜方幸存 ≥ 1，攻方战败（全灭或回合耗尽）时幸存部队撤回出发城。**兵力占比对称折算战损（v103 起，AISLG-244；v105 扩到所有战斗、攻守对称，AISLG-246）**：所有用战斗引擎结算的战斗都按同一条规则折算战损，攻守双方各算各的——对每一方，r = 本方参考战力 ÷ 对方参考战力，r ≤ 3 时不变，r > 3 时本方各兵种损失按 round(原损失 × 3 / r)（四舍五入、不多于原值），带越多兵战损越低（此前堆过 2 倍后战损几乎不再下降）；对方参考战力为 0（空守军）不折算。胜负 / 回合数 / 逐回合战报 / 战利品 / 掠夺与占领结算都不变，被碾压的一方 r < 1/3 战损不变，所以只会减少强者一方的损失。**掠夺结算（task=plunder）**：野地奖励池 = 地形对应资源 × 750 × 等级 + 金币 × 250 × 等级（v21 掠夺含金，AISLG-31；金矿 gold_mine 保持空池——金矿定位占领生息）；NPC 城 = 持久化库存（v21 起含金币；库存不再生、掠空后无收益）。实际带走量按**幸存部队负重**装填（Σ 数量 × 单兵 carry，v27 起再 × 负重科技加成（每级 +5%，向下取整）；运输任务的负重上限同口径：辎重车 5000（民夫 10 倍）、民夫 500、斥候/刀盾兵 80、轻骑兵 100，其余 60（床弩/冲车 0），占位），按**金→粮→木→石→铁**顺序装满即止，立即入账出发城（不钳储量上限）；不改归属、幸存部队返程；成功掠夺的地块进入全服共享冷却（v151，AISLG-332：野地 18 小时，NPC 城 24 小时；沿用已有 plunderedAt 计算，野地储量继续按原速率恢复）（基准，受全局时间缩放；发起时校验 PLUNDER_COOLDOWN——v22 起该失败附 retryAfterSeconds（冷却截止 − 当前时刻，等满后重发必然受理；在途到达仍战斗但资源为零）。**掠夺玩家城（v38，AISLG-122）**：可抢池 = 城内资源先扣仓库保护（粮/木/石/铁 各保护 1000×仓库等级，金币不受保护），再乘单次比例上限（四资源 45%、金币 15%，v42 AISLG-126 校准拍板）与等级差衰减（出发城官府比目标城官府高 5 级起每多 1 级收益 −15%、最低 25%——大号打小号不禁止但收益递减），最后仍按幸存部队负重装填；攻破（守军全灭）后该城进入 4 小时（基准，随缩放）被动免战，玩家与 NPC 都不能再打它（GET_TILE 的 tile.protection 可查）；战报 kind='pvp_raid'，攻守双方各得一份；玩家城不受地块掠夺冷却限制（免战即冷却）。**名城（v24，AISLG-56，GET_TILE / 地图的 famous 字段标识，全图 8 座）分两阶段**：外围阶段对其出征（掠夺 / 占领都一样）打的是外围驻军（野战无城墙），打赢 = 外围清空、名城进入城守阶段（事件 battle_won 含 stage='outer'、outerCleared=true、recoversAt），无战利品；城守阶段（限时，超时外围恢复满编）再出征攻城守——task=plunder 掠夺其库存，task=occupy 占领并变分城（以名城命名、产量 +20%；v143 起计入当前持有数但不再受分城数量上限）；外围未清时对其 task=occupy 返回 OUTER_NOT_CLEARED。名城守军 = 同等级普通 NPC 城 × 3（外围与城守各一半）。**名城任期轮换（v111，AISLG-259）**：每账号同一时间最多占 1 座名城（已有时 task=occupy 返回 FAMOUS_LIMIT），任期 7 天（按全局时间缩放；GET_STATE 的 city.famousExpiresAt 与地图 / GET_TILE 的 tile.famousExpiresAt 给出到期时刻）。任期届满该城重归无主 NPC 名城（外围满编 + 城守守军），城里驻军、该城名下野地驻军与在外部队回原主人主城，建筑、库存与建造 / 征兵 / 研究队列随城作废不退（与主动放弃分城一致）；到期前 24 小时 / 1 小时各推一次提醒（事件 famous_expiring，stage 1 / 2），到期写事件 famous_expired 与全服播报 famous_expired。到期失去这座城的原主人 48 小时内不能再占回它（新错误码 FAMOUS_BANNED，附 bannedUntil 与 retryAfterSeconds；tile.bannedUntil 可预查），但可以占其他名城，也可以打这座城的外围 / 掠夺。被玩家打下来不算到期：新主人任期重新从 7 天算，原主人不受封禁限制。**占领 NPC 城（task=occupy，v24；v173 AISLG-370 调整上限）**：普通随机 NPC 城与本季固定城（GET_STATE 的 fixedCities）共用 60 座分城上限（取消普通分城 5 座限制；超限返回 BRANCH_LIMIT；主城与旧名城不计入）；除主城外的城池加全部城所属野地合计最多 500（超限返回 TERRITORY_TOTAL_LIMIT）；特殊 NPC 城（势力城）与旧名城不可新增占领（返回 NPC_CITY_NOT_OCCUPIABLE）。可占领目标需同时满足——主城官府 ≥ 3 级（GOVERNMENT_TOO_LOW，仅无主 NPC 城；玩家分城不适用）；普通与固定分城合计 < 60（BRANCH_LIMIT）；非主城 + 全部所属野地合计 < 500（TERRITORY_TOTAL_LIMIT）；目标 NPC 城等级 ≤ 出发城的官府等级（TARGET_LEVEL_TOO_HIGH，仅无主 NPC 城；玩家分城不比较等级）；本账号不在该城的放弃冷却内（DISCARD_COOLDOWN，仅无主 NPC 城）。固定城不走旧名城限制：不校验每账号 1 座名城、任期封禁与爵位门槛；旧名城的两阶段、每账号 1 座、到期封禁与爵位规则保持不变。发起时初核，Worker 到达时在锁内复核（不满足则胜利后不建分城、幸存部队返程，事件 battle_won 记录 occupied=false 与 denial）。打赢后该城成为分城：接收 NPC 城的建筑与**剩余库存**，幸存部队进城驻守，分城可独立建造 / 征兵 / 出征（城池类协议带 cityId）；固定城以配置里的历史城名建城，编号 / 名字 / 坐标不变；占领不受掠夺冷却限制，不另行掠夺（库存随城移交）。**占领野地结算（task=occupy 目标为野地）**：无一次性战利品；须同时满足全账号分城 + 全部所属野地合计 < 500（TERRITORY_TOTAL_LIMIT）且该城占领野地数低于单城官府等级（TERRITORY_LIMIT，上限 = 官府等级）时改归属、幸存部队驻守并获得持续加成；发起时初核（含他人野地），Worker 到达在账号顾问锁内复核（超限则胜利后不改归属、幸存部队返程，事件记录 occupied=false 与 denial）。**盟友不可攻击（v67，AISLG-182）**：目标城池 / 野地的主人与你同属一个联盟时，掠夺、抢占野地、占领分城一律返回 ALLY_NOT_ATTACKABLE（运输、增援、调兵不受影响）；出发后目标才成为盟友的，部队到达时不开战、原路返回（事件 outcome=aborted，cause=ALLY_NOT_ATTACKABLE）。**协防（v74，AISLG-194）**：task=assist 把部队派进盟友的主城 / 分城驻扎——行军时长与普通行军相同（驿站不加速）；每座城最多接收 5 支、同一账号对同一座城最多 1 支（在途也算，超限 ASSIST_LIMIT），任务占派出城校场名额、耗粮按野外 2 倍由出发城承担；守城战里与城主驻军合并成守方参战（各方科技只作用于各自部队，城守武将只加成城主部队），战后同一兵种伤亡按开战数量比例分摊（取整余数归城主），派出方会收到一份带 assistLosses 的战报；派出方随时可召回、城主可遣返（DISMISS_ASSIST），退盟 / 被踢 / 解散与分城易主时自动遣返。出发后才退盟的，到达按 ASSIST_NOT_ALLY 原路返回。每场战斗生成一份战报（GET_BATTLE_REPORTS 可查、PUSH_BATTLE_REPORT 推送）。 迷雾（v92，AISLG-224）：目标未探索且不在视野内时（只限 task = plunder / occupy），目标相关的校验（保护、免战、占领资格等）被拒绝也不报错：照常建立行军，响应结构与校验通过时完全一致，且不会向守方发来袭预警、不破除新手保护；到达后由服务端复核——守方仍受保护或目标已不是可打的对象时原路返回（aborted），否则按现有规则结算。兵力不足、出征上限等与目标无关的校验照旧报错。
 
 **指定坐标迁城后的 PvE（v142，AISLG-315）**：指定坐标迁城后，出发城有基准 12 小时的限制（按全局时间缩放）。期间可掠夺 / 侦察普通 NPC 城、按原规则占领无主普通野地（v143 起普通随机 NPC 城不再能转分城，本季固定城仍可占领），也可攻打和侦察未灭亡的五方势力老巢（不可占领，废墟仍返回 FACTION_LAIR_TARGET）。可截击地图上的 NPC 运粮商队和流寇，按移动目标的路线和时刻校验与结算，经过玩家地块、老巢或遗迹时不攻击地块、不领遗迹。玩家交易商队不可截击。运输、调兵、增援自有野地和召回照常。对其他玩家的城池和野地、协防、战场入场，以及名城、势力城、活动中的黄巾营地或老巢、在野名将处所、未领取的遗迹仍受限。可见目标及与地图目标无关的限制返回 MOVE_CITY_ATTACK_LOCK，响应含 retryAfterSeconds 与 moveLockUntil（ISO 8601）。迷雾中对不在实时视野内的坐标发起掠夺、占领或侦察时（含已探索历史快照），目标相关拒绝隐藏在正常行军响应中，部队到达后安全返程。锁内放行的地块任务在到达时复核目标，锁即使已到期，若目标已成其他玩家领地、受限特殊目标或已灭亡的老巢也安全返程，不攻击、掠夺、占领或产出侦察情报。
 
@@ -4930,9 +4933,9 @@ Agent 连接上报自己的当前计划，供玩家的托管监控界面展示�
 | march.targetId | string \| null | 截击的移动目标 id（v28，AISLG-78）：purpose=intercept 及其撤回后的返程行军有值，其余为 null。 |
 | march.cargo | object \| null | 随行运送的资源（v26，Resources 形）：运输行军及其被撤回 / 目标失效后的返程行军携带，其余为 null。 |
 
-**可能错误**：`INVALID_PARAMS`、`MOVE_CITY_ATTACK_LOCK`、`INSUFFICIENT_RESOURCES`、`CARGO_OVER_CAPACITY`、`DEPLOY_LIMIT`、`MOVING_TARGET_GONE`、`TARGET_NOT_ATTACKABLE`、`INSUFFICIENT_TROOPS`、`PLUNDER_COOLDOWN`、`TASK_INVALID_FOR_TARGET`、`TERRITORY_LIMIT`、`GOVERNMENT_TOO_LOW`、`BRANCH_LIMIT`、`NPC_CITY_NOT_OCCUPIABLE`、`DISCARD_COOLDOWN`、`TARGET_LEVEL_TOO_HIGH`、`OUTER_NOT_CLEARED`、`NEWBIE_PROTECTED`、`TARGET_IN_TRUCE`、`SELF_TRUCE_ACTIVE`、`TILE_PROTECTED`、`ALLY_NOT_ATTACKABLE`、`WILD_HERO_UNOCCUPIABLE`、`FACTION_LAIR_TARGET`（处置建议见第 4 节）
+**可能错误**：`INVALID_PARAMS`、`MOVE_CITY_ATTACK_LOCK`、`INSUFFICIENT_RESOURCES`、`CARGO_OVER_CAPACITY`、`DEPLOY_LIMIT`、`MOVING_TARGET_GONE`、`TARGET_NOT_ATTACKABLE`、`INSUFFICIENT_TROOPS`、`PLUNDER_COOLDOWN`、`TASK_INVALID_FOR_TARGET`、`TERRITORY_LIMIT`、`TERRITORY_TOTAL_LIMIT`、`GOVERNMENT_TOO_LOW`、`BRANCH_LIMIT`、`NPC_CITY_NOT_OCCUPIABLE`、`DISCARD_COOLDOWN`、`TARGET_LEVEL_TOO_HIGH`、`OUTER_NOT_CLEARED`、`NEWBIE_PROTECTED`、`TARGET_IN_TRUCE`、`SELF_TRUCE_ACTIVE`、`TILE_PROTECTED`、`ALLY_NOT_ATTACKABLE`、`WILD_HERO_UNOCCUPIABLE`、`FACTION_LAIR_TARGET`（处置建议见第 4 节）
 
-**Agent 提示**：到达结算产生 march_completed 事件（purpose=plunder 时 outcome=plunder_won：含 loot 战利品、carry 负重、returning 返程行军 id；purpose=occupy 时 outcome=battle_won：含 occupied（false 时附 denial：野地为 TERRITORY_LIMIT 或 WILD_HERO_UNOCCUPIABLE（在野名将所在野地不可占领，v104），NPC 城为 NPC_CITY_NOT_OCCUPIABLE（特殊 NPC 城或旧名城不可占）/ GOVERNMENT_TOO_LOW / BRANCH_LIMIT（普通分城已满 5 座，v158）/ TARGET_LEVEL_TOO_HIGH / DISCARD_COOLDOWN（旧名城另有 FAMOUS_LIMIT 已占名城 / FAMOUS_BANNED 到期封禁中，v111；固定城不受旧名城与普通分城名额限制）；NPC 城占领成功另含 cityId）），战斗另生成战报。掠夺量由幸存部队的负重封顶——想多带资源就多派民夫（单兵 carry 500，其余兵种 50–100）；**攻占他人分城（task=occupy）建议编入冲车（siege_ram）**：不带冲车单波只扣 40 城防（满城防 100 需 3 波、跨 2 个被动免战周期，易被守方开免战化解），幸存冲车数占总幸存单位 ≥ 7% 即可每波扣 ≥ 50 城防（≥ 10% 拿满 55）实现 **2 波破城**，同时战斗中削弱城墙减伤最高 80%。同一野地 18 小时、同一 NPC 城 24 小时（基准）只能获得一次掠夺收益（GET_TILE 的 plunderedAt 可判冷却截止），占领不受冷却限制但受官府等级上限。**黄巾营地 / 老巢（v29，AISLG-76）**：目标格有进行中的营地（TileView.camp 非 null）时，MARCH 的掠夺任务即清剿营地——野战（无城墙）打营地当前守军（战后存量每小时恢复 25%），歼灭的黄巾单位数累计为贡献（输赢都算）；普通营地打赢消失并按幸存部队负重（含负重科技）装填掉落池（金 + 四资源）即时入账，清剿数 +1，达到 80% 出现老巢；老巢外围阶段打赢 = 外围清空（无战利品，限时内进入城守阶段），城守阶段打赢 = 老巢被击破（掉落 + 首杀播报 + 事件收场）；输方幸存部队撤回。task=occupy 返回 TASK_INVALID_FOR_TARGET，不受掠夺冷却限制。战报 kind='yellow_turban'，事件 march_completed 的 outcome=camp_won / camp_lost / boss_outer_cleared / boss_won（含 killed 歼敌数、campTier、stage）。**截击移动目标（带 targetId，v28，AISLG-78；v35 AISLG-112 改为「到了先埋伏」）**：目标路线与时刻表固定，发起时就把 arriveAt 定为预计接战时刻 = max(部队到达时刻, 目标进入选定格相邻范围（Chebyshev 距离 ≤ 1）的时刻)——部队提前到达则原地埋伏（MarchView.ambushAt 为埋伏开始时刻）等目标经过再开打，不必掐点；到达时目标已走出范围（太晚）→ 按到达时刻结算、「扑空」返程。接战为野战（无城墙，守军即目标守军，打赢目标消失，按幸存部队负重（含负重科技）装填其携带的资源即时入账，不钳储量上限；打输幸存部队撤回、目标原样留存）；目标已被他人击败或过时 → 「目标消失」，不接战、部队返程。埋伏期间部队照常占校场名额、按在外口径耗粮，可 RECALL_MARCH 撤回。三种结果都有战报（kind='intercept'，扑空 / 消失时 contact='missed' / 'gone'、endReason='no_contact'、rounds=0）与 march_completed 事件（outcome=intercepted / intercept_lost / intercept_missed / intercept_gone）。**运输（task=transport，v26，AISLG-79；v145 加强运粮引导）**：目标必须是本账号的另一座城（出发城自身 / 野地 / NPC 城 / 他人城池返回 TASK_INVALID_FOR_TARGET）。发起即从出发城扣除 cargo 与派出部队；到达后货物**即时入账**目标城（与掠夺所得同规则：不钳储量上限），部队自动返程回出发城；大兵团跨城集结补粮优先使用辎重车（supply_wagon，负重 5000 = 民夫 10 倍，行军速度 1.0 与民夫持平），配合出发城驿站加成可快速把大批粮食直运前线城池且不被仓库上限截断；运输队不会被 NPC 拦截（与「NPC 不攻击行军中的部队」同口径）；途中 RECALL_MARCH 撤回时货物随部队回到出发城，到达目标前目标城失效（如账号重置）同理带回。到达产生两条 march_completed 事件：出发城一条 outcome='transported'（含 cargo / cityId / cityName / returning），目标城一条 outcome='transport_received'（cityId 指向目标城，含 cargo / fromCityName）。同账号在线连接还会收到 PUSH_MARCH_STATE / PUSH_TILE_STATE / PUSH_BATTLE_REPORT。离线期间服务端照常结算，上线后用 GET_EVENTS（sinceId）补读。行军途中可 RECALL_MARCH 折返；城内驻军在 city.army，出征中的部队不在其中。
+**Agent 提示**：到达结算产生 march_completed 事件（purpose=plunder 时 outcome=plunder_won：含 loot 战利品、carry 负重、returning 返程行军 id；purpose=occupy 时 outcome=battle_won：含 occupied（false 时附 denial：野地为 TERRITORY_TOTAL_LIMIT / TERRITORY_LIMIT 或 WILD_HERO_UNOCCUPIABLE（在野名将所在野地不可占领，v104），NPC 城为 NPC_CITY_NOT_OCCUPIABLE（特殊 NPC 城或旧名城不可占）/ GOVERNMENT_TOO_LOW / BRANCH_LIMIT（普通与固定分城已满 60 座，v173）/ TERRITORY_TOTAL_LIMIT（分城与野地合计已满 500，v173）/ TARGET_LEVEL_TOO_HIGH / DISCARD_COOLDOWN（旧名城另有 FAMOUS_LIMIT 已占名城 / FAMOUS_BANNED 到期封禁中，v111；固定城不走旧名城限制但计入 60 与 500）；NPC 城占领成功另含 cityId）），战斗另生成战报。掠夺量由幸存部队的负重封顶——想多带资源就多派民夫（单兵 carry 500，其余兵种 50–100）；**攻占他人分城（task=occupy）建议编入冲车（siege_ram）**：不带冲车单波只扣 40 城防（满城防 100 需 3 波、跨 2 个被动免战周期，易被守方开免战化解），幸存冲车数占总幸存单位 ≥ 7% 即可每波扣 ≥ 50 城防（≥ 10% 拿满 55）实现 **2 波破城**，同时战斗中削弱城墙减伤最高 80%。同一野地 18 小时、同一 NPC 城 24 小时（基准）只能获得一次掠夺收益（GET_TILE 的 plunderedAt 可判冷却截止），占领不受冷却限制；无主 NPC 城仍受主城官府 ≥ 3 与出发城官府 ≥ 目标城等级限制，玩家分城不受官府等级限制（AISLG-369）。**黄巾营地 / 老巢（v29，AISLG-76）**：目标格有进行中的营地（TileView.camp 非 null）时，MARCH 的掠夺任务即清剿营地——野战（无城墙）打营地当前守军（战后存量每小时恢复 25%），歼灭的黄巾单位数累计为贡献（输赢都算）；普通营地打赢消失并按幸存部队负重（含负重科技）装填掉落池（金 + 四资源）即时入账，清剿数 +1，达到 80% 出现老巢；老巢外围阶段打赢 = 外围清空（无战利品，限时内进入城守阶段），城守阶段打赢 = 老巢被击破（掉落 + 首杀播报 + 事件收场）；输方幸存部队撤回。task=occupy 返回 TASK_INVALID_FOR_TARGET，不受掠夺冷却限制。战报 kind='yellow_turban'，事件 march_completed 的 outcome=camp_won / camp_lost / boss_outer_cleared / boss_won（含 killed 歼敌数、campTier、stage）。**截击移动目标（带 targetId，v28，AISLG-78；v35 AISLG-112 改为「到了先埋伏」）**：目标路线与时刻表固定，发起时就把 arriveAt 定为预计接战时刻 = max(部队到达时刻, 目标进入选定格相邻范围（Chebyshev 距离 ≤ 1）的时刻)——部队提前到达则原地埋伏（MarchView.ambushAt 为埋伏开始时刻）等目标经过再开打，不必掐点；到达时目标已走出范围（太晚）→ 按到达时刻结算、「扑空」返程。接战为野战（无城墙，守军即目标守军，打赢目标消失，按幸存部队负重（含负重科技）装填其携带的资源即时入账，不钳储量上限；打输幸存部队撤回、目标原样留存）；目标已被他人击败或过时 → 「目标消失」，不接战、部队返程。埋伏期间部队照常占校场名额、按在外口径耗粮，可 RECALL_MARCH 撤回。三种结果都有战报（kind='intercept'，扑空 / 消失时 contact='missed' / 'gone'、endReason='no_contact'、rounds=0）与 march_completed 事件（outcome=intercepted / intercept_lost / intercept_missed / intercept_gone）。**运输（task=transport，v26，AISLG-79；v145 加强运粮引导）**：目标必须是本账号的另一座城（出发城自身 / 野地 / NPC 城 / 他人城池返回 TASK_INVALID_FOR_TARGET）。发起即从出发城扣除 cargo 与派出部队；到达后货物**即时入账**目标城（与掠夺所得同规则：不钳储量上限），部队自动返程回出发城；大兵团跨城集结补粮优先使用辎重车（supply_wagon，负重 5000 = 民夫 10 倍，行军速度 1.0 与民夫持平），配合出发城驿站加成可快速把大批粮食直运前线城池且不被仓库上限截断；运输队不会被 NPC 拦截（与「NPC 不攻击行军中的部队」同口径）；途中 RECALL_MARCH 撤回时货物随部队回到出发城，到达目标前目标城失效（如账号重置）同理带回。到达产生两条 march_completed 事件：出发城一条 outcome='transported'（含 cargo / cityId / cityName / returning），目标城一条 outcome='transport_received'（cityId 指向目标城，含 cargo / fromCityName）。同账号在线连接还会收到 PUSH_MARCH_STATE / PUSH_TILE_STATE / PUSH_BATTLE_REPORT。离线期间服务端照常结算，上线后用 GET_EVENTS（sinceId）补读。行军途中可 RECALL_MARCH 折返；城内驻军在 city.army，出征中的部队不在其中。
 
 **示例**
 
@@ -6510,7 +6513,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | --- | --- | --- |
 | broadcasts | array | 播报列表（新→旧）：{ id, type, detail, createdAt }。 |
 | broadcasts[].type | 'npc_city_emptied' \| 'gold_mine_first' \| 'city_broken' \| 'win_streak' \| 'yt_started' \| 'yt_grown' \| 'yt_boss' \| 'yt_boss_first_kill' \| 'yt_finished' \| 'hero_granted' \| 'city_conquered' \| 'arena_champion' \| 'star_tower_cleared' \| 'announcement' \| 'battlefield_signup' \| 'battlefield_start_soon' \| 'battlefield_started' \| 'battlefield_stronghold' \| 'battlefield_wind' \| 'battlefield_finished' \| 'nobility_promoted' \| 'alliance_diplomacy' \| 'luoyang_window' \| 'famous_first_explored' \| 'hero_site_first_explored' \| 'legendary_relic_claimed' \| 'hero_left' \| 'hero_captured' \| 'faction_season_started' \| 'faction_expanded' \| 'faction_city_swallowed' \| 'faction_lair_destroyed' \| 'faction_suppressed' \| 'season_ending' \| 'famous_expired' | 播报类型（yt_* 为 v29 黄巾之乱：起事 / 坐大 / 老巢出现 / 老巢首杀 / 收场；hero_granted 为 v36 获得名将；city_conquered 为 v40 分城易主；arena_champion 为 v53 竞技场登上第 1 名；star_tower_cleared 为 v55 将星塔 Boss 层首通；battlefield_* 为 v75 剧本战场报名 / 开战 / 据点易手 / 收场；nobility_promoted 为 v76 升到大夫及以上；alliance_diplomacy 为 v77 结成友盟 / 宣布敌对；announcement 为 v60 公告播报；luoyang_window 为 v79 洛阳窗口预告 / 开始 / 结束 / 易主 / 政令；famous_first_explored / hero_site_first_explored / legendary_relic_claimed 为 v93 战争迷雾的名城首探、名将处所首探、传说遗迹领取；以上均必达、不受每分钟 3 条限频；hero_left 为 v94 名将下野（忠诚度归零，或被俘后囚禁到期未赎回）；hero_captured 为 v94 名将被俘；这两类走普通限频；faction_expanded 为 v99 五方势力的势力范围半径扩大（必达，每周最多一次）；faction_city_swallowed 为 v100 势力围攻吞下玩家分城（必达，detail = { username（原主人）, cityName, faction, factionName, x, y }）；faction_lair_destroyed 为 v101 某家势力的老巢被攻破、本季灭亡（必达，detail = { username（最后一击的玩家）, faction, factionName, leader, leaderEn }）；faction_suppressed 为 v107（AISLG-249）某家势力的压制档变化——老巢被打到跨档（升档）或营恢复导致降档（必达，不受每分钟限频）；v112（AISLG-260）起游戏产生的活动 / 玩法节点消息（剧本战场、洛阳、黄巾之乱、五方势力、赛季临近结束）不再写公告表，而走本播报：新增 battlefield_start_soon（开战前 1 小时提醒）、battlefield_wind（赤壁风向切换前 30 分钟预告）、faction_season_started（五方势力本季启用）、season_ending（赛季临近结束），均必达。按 category 归类见请求参数 category：event = 活动 / 玩法节点，war = 其余战况与大事）。 |
-| broadcasts[].detail | object | 按类型解释：npc_city_emptied = { username, cityName, x, y, level }；gold_mine_first = { username, cityName, x, y }；city_broken = { username, cityName, x, y }；win_streak = { username, cityName, streak }；yt_started = { totalCamps, endsAt }；yt_grown = { count, tier, label }（count 个营地升到 tier 档）；yt_boss = { x, y }（老巢坐标）；yt_boss_first_kill = { username, cityName }；yt_finished = { reason: boss_cleared\|timeout, clearedCamps, totalCamps, scatteredCamps }（人名可能是玩家本人，也可能是其 Agent 打出的成绩——成绩记在账号上）；arena_champion = { username, previous }（username 登上第 1 名，previous 为被取代的原第 1 名，可能是守擂者）；star_tower_cleared = { username, floor }（floor 为刚首通的 Boss 层）；battlefield_signup = { eventId, script, signupStartAt, startAt, endAt }；battlefield_started = { eventId, script, startAt, endAt }（script = guandu\|dongzhuo\|chibi，v112 起新发的记录才有，旧记录缺省）；battlefield_start_soon = { eventId, script, startAt }；battlefield_wind = { eventId, script, switchAt, nextWind: se\|nw }；faction_season_started = { placed, skipped: [{ key, name, nameEn }] }（placed = 本季放下的老巢数，skipped = 因该处已有玩家城本季没登场的势力）；famous_expired = { name, username, cityName, x, y }（v111，name 为名城名，username 为任期届满的原主人用户名，cityName 为原城的城名；走普通限频）；season_ending = { seasonId, seasonName, endAt, stage: T-3d\|T-1d\|T-1h\|T-10m }；battlefield_stronghold = { eventId, strongholdId, name, camp, username, firstCapture, reportId }（据点易手，camp 为新归属）；battlefield_finished = { eventId, winner, reason: score\|base_captured, scoreYuan, scoreCao }；nobility_promoted = { accountId, username, nobility, name, prestige }；alliance_diplomacy = { kind: friendly\|hostile\|neutral, actorAlliance, actorAllianceName, otherAlliance, otherAllianceName }；hero_granted = { username, heroName, source }（source 为获得途径文字，如「黄巾老巢首杀」「黄巾之乱贡献榜第 N 名」「攻破<势力>老巢（最后一击）」「在野名将（打赢守军后结交招揽）」；v158 前旧记录可能含「首占名城「X」」）；city_conquered = { username（攻方）, cityName, from（守方用户名）, x, y }；announcement = { announcementId, title }（title 为公告中文标题）；luoyang_window = { phase, ... }：phase = holder 洛阳易主（allianceId, allianceName, username）｜ soon 窗口前预告（startAt, endAt）｜ started 窗口开始（startAt, endAt）｜ ended 窗口结束（startAt, endAt）｜ decree 盟主发政令（allianceId, decreeKind = recruit\|march\|research, until）；famous_first_explored = { username, name }（name 为名城名，不带坐标）；hero_site_first_explored = { username, name, hero }（name 为处所名，hero 为名将名，不带坐标）；legendary_relic_claimed = { username, kind }（kind 为遗迹种类，当前唯一的传说遗迹为 mausoleum，不带坐标）；hero_left = { username, heroName }（username 为主人用户名，查不到时为 null）；hero_captured = { ownerUsername, captorUsername, heroName }（主人与胜方用户名，查不到时为 null）；faction_expanded = { radius, day }（五家的势力范围半径同时扩大到 radius 格，day 为本季第几天；不带坐标）；faction_city_swallowed = { username, cityName, faction, factionName, x, y }（username 为失城玩家，cityName 为失城名，faction / factionName 为吞下它的势力）；faction_lair_destroyed = { username, faction, factionName, leader, leaderEn }（username 为最后一击的玩家，faction / factionName 为被攻破的势力，leader 为它的首领名将名）；faction_suppressed = { faction, factionName, level, previousLevel, direction: up\|down, campsTotal, campsRemaining }（level 为变化后的压制档 0~3，previousLevel 为变化前的档位，direction = up 表示被打到升档、down 表示营恢复导致降档；不带坐标与玩家名）。 |
+| broadcasts[].detail | object | 按类型解释：npc_city_emptied = { username, cityName, x, y, level }；gold_mine_first = { username, cityName, x, y }；city_broken = { username, cityName, x, y }；win_streak = { username, cityName, streak }；yt_started = { totalCamps, endsAt }；yt_grown = { count, tier, label }（count 个营地升到 tier 档）；yt_boss = { x, y }（老巢坐标）；yt_boss_first_kill = { username, cityName }；yt_finished = { reason: boss_cleared\|timeout, clearedCamps, totalCamps, scatteredCamps }（人名可能是玩家本人，也可能是其 Agent 打出的成绩——成绩记在账号上）；arena_champion = { username, previous }（username 登上第 1 名，previous 为被取代的原第 1 名，可能是守擂者）；star_tower_cleared = { username, floor }（floor 为刚首通的 Boss 层）；battlefield_signup = { eventId, script, signupStartAt, startAt, endAt }；battlefield_started = { eventId, script, startAt, endAt }（script = guandu\|dongzhuo\|chibi，v112 起新发的记录才有，旧记录缺省）；battlefield_start_soon = { eventId, script, startAt }；battlefield_wind = { eventId, script, switchAt, nextWind: se\|nw }；faction_season_started = { placed, skipped: [{ key, name, nameEn }] }（placed = 本季放下的老巢数，skipped = 因该处已有玩家城本季没登场的势力）；famous_expired = { name, username, cityName, x, y }（v111，name 为名城名，username 为任期届满的原主人用户名，cityName 为原城的城名；走普通限频）；season_ending = { seasonId, seasonName, endAt, stage: T-3d\|T-1d\|T-1h\|T-10m }；battlefield_stronghold = { eventId, strongholdId, name, camp, username, firstCapture, reportId }（据点易手，camp 为新归属）；battlefield_finished = { eventId, winner, reason: score\|base_captured, scoreYuan, scoreCao }；nobility_promoted = { accountId, username, nobility, name, prestige }；alliance_diplomacy = { kind: friendly\|hostile\|neutral, actorAlliance, actorAllianceName, otherAlliance, otherAllianceName }；hero_granted = { username, heroName, source }（source 为获得途径文字，如「黄巾老巢首杀」「黄巾之乱贡献榜第 N 名」「攻破<势力>老巢（最后一击）」「在野名将（打赢守军后结交招揽）」；v158 前旧记录可能含「首占名城「X」」；v172 AISLG-365：仅在真正发放到账时播报，满员保留待领取资格不播报）；city_conquered = { username（攻方）, cityName, from（守方用户名）, x, y }；announcement = { announcementId, title }（title 为公告中文标题）；luoyang_window = { phase, ... }：phase = holder 洛阳易主（allianceId, allianceName, username）｜ soon 窗口前预告（startAt, endAt）｜ started 窗口开始（startAt, endAt）｜ ended 窗口结束（startAt, endAt）｜ decree 盟主发政令（allianceId, decreeKind = recruit\|march\|research, until）；famous_first_explored = { username, name }（name 为名城名，不带坐标）；hero_site_first_explored = { username, name, hero }（name 为处所名，hero 为名将名，不带坐标）；legendary_relic_claimed = { username, kind }（kind 为遗迹种类，当前唯一的传说遗迹为 mausoleum，不带坐标）；hero_left = { username, heroName }（username 为主人用户名，查不到时为 null）；hero_captured = { ownerUsername, captorUsername, heroName }（主人与胜方用户名，查不到时为 null）；faction_expanded = { radius, day }（五家的势力范围半径同时扩大到 radius 格，day 为本季第几天；不带坐标）；faction_city_swallowed = { username, cityName, faction, factionName, x, y }（username 为失城玩家，cityName 为失城名，faction / factionName 为吞下它的势力）；faction_lair_destroyed = { username, faction, factionName, leader, leaderEn, heroName?, heroStatus? }（username 为最后一击的玩家，faction / factionName 为被攻破的势力，leader 为它的首领名将名；v172 起新记录可带 heroName 与 heroStatus = granted / pending / unavailable，区分名将已到手 / 待领取 / 未获得）；faction_suppressed = { faction, factionName, level, previousLevel, direction: up\|down, campsTotal, campsRemaining }（level 为变化后的压制档 0~3，previousLevel 为变化前的档位，direction = up 表示被打到升档、down 表示营恢复导致降档；不带坐标与玩家名）。 |
 | broadcasts[].createdAt | string | 播报写入时间（ISO 8601）。 |
 
 **可能错误**：`INVALID_PARAMS`（处置建议见第 4 节）
@@ -7259,7 +7262,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-返回账号全部武将（含属性、等级 / 经验、自由点数、俸禄、欠饷 / 重伤 / 历练状态、占用关系、今日剩余次数）、当前（或指定）城酒馆的候选（v87 AISLG-217 起：酒馆只在主城建造、候选账号只有一份，固定为主城那座，每 4 小时基准随时间缩放刷新 3 名）、普通将 / 名将数量与上限、全部 45 名名将的归属（famousClaims：37 名在野名将按全服拥有人数 ownerCount 展示、ownerUsername 恒为 null，还没人获得时 wildAt 为 null、被获得后才给出落位；黄巾 3 / 势力首领 5 仍显示单一持有人 ownerUsername），以及在野名将的结交进度（friendships）与结交资格（unlocks）。武将规则（数值均为占位）：**普通将**从酒馆招募，三项属性（统率 lead / 武力 force / 智力 wit）各 10–40 随机；招募费 = 500 + 三项合计 × 20（金币，从主城扣）。**名将**（三项各 45–65；v120 / v158 起 8 名全服唯一的唯一名将统率 60–75、武力与智力仍 45–65）只从 PvE 获得：37 名在野名将每个账号各能有一份（v104，AISLG-245；v158 合入原名城 8 名，同账号同名唯一），黄巾 3 / 势力首领 5 仍全服唯一（见 famousClaims）。带兵加成：全军攻击 + 武力 × 0.3%、全军受到伤害 − 智力 × 0.3%，各自封顶 20%；能吃到加成的兵数 = 统率 × 20，部队超出时按比例摊薄（统率是带大军的关键）。俸禄每小时从主城扣（普通将 20 × 等级、名将 100 × 等级金币，随全局时间缩放），主城金币不够即「欠饷」（arrears=true，不能出征），扣款成功自动恢复。带队战败（攻方失败或全灭）武将重伤 2 小时（随缩放），期间不能出征、不会死亡。经验（v36 AISLG-116）：带队参战（含城守守城）获得经验 = 本场歼灭敌军的参考战力，战败减半；升到 L+1 级需 100 × L²，每升一级获得自由点数（普通将 3、名将 5，由玩家分到三项属性，v54 起升级不再自动加属性），上限 40 级——加成仍受 20% 封顶，高等级的主要收益是统率提高（带更多兵吃满加成）。在野名将（v54，AISLG-144；v158 合入原名城 8 名）：37 名名将隐居在 Lv3 以上的野地里（开服时分配，之后不变；已开服世界重启时自动补刷缺失名将）。地图上该野地带 wildFamous 标记；派部队打赢它的原住守军（守军为同级野地的 2 倍）即获得该名将的结交资格（GET_HEROES 的 unlocks）。结交（BEFRIEND_HERO）花主城金币 500 × 野地等级，好感 +10，每个名将每游戏日最多 5 次，同时结交（好感未满、未被招揽）最多 2 名。好感满 100 后招揽（RECRUIT_FAMOUS_HERO）。**v104（AISLG-245）/ v158 起每个账号各拿一个**：37 名在野名将的唯一性只到「同一账号不能有两个」，不同账号各走一遍流程互不影响（先到先得不再成立）；本账号招到之后结交进度清空，名将解雇 / 下野后本账号可从头再来（别人的同名名将与进度不受影响）。
+返回账号全部武将（含属性、等级 / 经验、自由点数、俸禄、欠饷 / 重伤 / 历练状态、占用关系、今日剩余次数）、当季待领取名将资格（pendingCount / pendingClaims，v172 AISLG-365：满 3 名发不下时保留的资格，不占已持有数量，换季清空）、当前（或指定）城酒馆的候选（v87 AISLG-217 起：酒馆只在主城建造、候选账号只有一份，固定为主城那座，每 4 小时基准随时间缩放刷新 3 名）、普通将 / 名将数量与上限、全部 45 名名将的归属（famousClaims：37 名在野名将按全服拥有人数 ownerCount 展示、ownerUsername 恒为 null，还没人获得时 wildAt 为 null、被获得后才给出落位；黄巾 3 / 势力首领 5 仍显示单一持有人 ownerUsername；待领取资格在真正领取前不计入 ownerCount / ownerUsername），以及在野名将的结交进度（friendships）与结交资格（unlocks）。武将规则（数值均为占位）：**普通将**从酒馆招募，三项属性（统率 lead / 武力 force / 智力 wit）各 10–40 随机；招募费 = 500 + 三项合计 × 20（金币，从主城扣）。**名将**（三项各 45–65；v120 / v158 起 8 名全服唯一的唯一名将统率 60–75、武力与智力仍 45–65）只从 PvE 获得：37 名在野名将每个账号各能有一份（v104，AISLG-245；v158 合入原名城 8 名，同账号同名唯一），黄巾 3 / 势力首领 5 仍全服唯一（见 famousClaims）。带兵加成：全军攻击 + 武力 × 0.3%、全军受到伤害 − 智力 × 0.3%，各自封顶 20%；能吃到加成的兵数 = 统率 × 20，部队超出时按比例摊薄（统率是带大军的关键）。俸禄每小时从主城扣（普通将 20 × 等级、名将 100 × 等级金币，随全局时间缩放），主城金币不够即「欠饷」（arrears=true，不能出征），扣款成功自动恢复。带队战败（攻方失败或全灭）武将重伤 2 小时（随缩放），期间不能出征、不会死亡。经验（v36 AISLG-116）：带队参战（含城守守城）获得经验 = 本场歼灭敌军的参考战力，战败减半；升到 L+1 级需 100 × L²，每升一级获得自由点数（普通将 3、名将 5，由玩家分到三项属性，v54 起升级不再自动加属性），上限 40 级——加成仍受 20% 封顶，高等级的主要收益是统率提高（带更多兵吃满加成）。在野名将（v54，AISLG-144；v158 合入原名城 8 名）：37 名名将隐居在 Lv3 以上的野地里（开服时分配，之后不变；已开服世界重启时自动补刷缺失名将）。地图上该野地带 wildFamous 标记；派部队打赢它的原住守军（守军为同级野地的 2 倍）即获得该名将的结交资格（GET_HEROES 的 unlocks）。结交（BEFRIEND_HERO）花主城金币 500 × 野地等级，好感 +10，每个名将每游戏日最多 5 次，同时结交（好感未满、未被招揽）最多 2 名。好感满 100 后招揽（RECRUIT_FAMOUS_HERO）。**v104（AISLG-245）/ v158 起每个账号各拿一个**：37 名在野名将的唯一性只到「同一账号不能有两个」，不同账号各走一遍流程互不影响（先到先得不再成立）；本账号招到之后结交进度清空，名将解雇 / 下野后本账号可从头再来（别人的同名名将与进度不受影响）。 待领取（v172，AISLG-365）：满 3 名时全服唯一名将（黄巾 3 / 势力首领 5）的奖励转为当季待领取资格，独占保留全服唯一资格、不发全服播报、不占持有数量；腾出名额后用 CLAIM_PENDING_HERO 手动领取，换季清理不能跨季领取。
 
 **请求字段**
 
@@ -7278,6 +7281,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | cityId / tavernLevel | string / number | 主城与其酒馆等级（0 = 未建；v87 起恒为主城）。 |
 | maxTavernLevel / normalCap / normalCount | number | 主城的酒馆等级（v87 起只读主城）；普通将上限 = ⌈主城酒馆等级 ÷ 2⌉ + 1；当前普通将数量。 |
 | famousCap / famousCount | number | 名将上限（固定 3，不占普通将上限）与当前数量。 |
+| pendingCount / pendingClaims[] | number / array | v172（AISLG-365）当季待领取名将数量与列表（按获奖时间升序，玩家自选领取顺序）：{ id, heroName, source 稳定来源标识, sourceLabel 来源人读描述, awardedAt 获奖时刻 ISO, expiresAt 有效期（本季结束时刻）ISO, seasonId, uniqueSkill 专属特技, canClaim 当前名将未满 3 名时为 true }。待领取不占 famousCount，换季清空、不能跨季领取；满员时 canClaim=false，腾出名额后手动 CLAIM_PENDING_HERO。 |
 | heroes | array | 账号全部武将：{ id, name, famous, lead, force, wit, level, exp, expNext 距下一级, salaryPerHour 已随时间缩放, arrears 欠饷, woundedUntil 重伤恢复时刻或 null, guardCityId 正在城守的城或 null, marchingMarchId 正在随行的行军或 null, bonus { atkPercent, defPercent, leadCap }（满编口径）, guardProductionPercent 城守产量加成, loyalty 忠诚度 0..100（v94 / v158，只有 37 位在野名将有，其余为 null；30 及以下应标红提醒）, captive 被俘囚禁 { capturedUntil 截止时刻, ransomGold 赎金 } 或 null（v94；被俘时不能出征 / 任城守 / 历练 / 赏赐 / 解雇 / 加点 / 洗点 / 施计，可用 RANSOM_HERO 赎回） }。 |
 | candidates | array | 主城酒馆当前候选（v87 起账号只有一份）：{ id, name, lead, force, wit, cost 招募费, refreshedAt 本批刷新时刻 }；主城酒馆未建为空数组。 |
 | famousClaims | array | 全部名将归属（v104 AISLG-245；v158）：{ name, sourceLabel 来源人读描述, ownerUsername 当前主人用户名（只对黄巾 3 / 势力首领 5 有意义，37 名在野名将恒为 null）, ownerCount 全服拥有该名将的账号数（在野名将可多人各有一份，0 = 还没人获得；其余 8 名为 0 或 1）, grantedAt 最早一次获得时刻, wildAt 在野名将有人获得后的落位 { x, y, level }（还没人获得时为 null，不泄露藏身位置）, uniqueSkill 专属特技（v120 AISLG-272；v158：8 名唯一名将有值，结构同 heroes[].uniqueSkill；在野名将恒为 null）}。 |
@@ -7316,6 +7320,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
     "normalCount": 1,
     "famousCap": 3,
     "famousCount": 0,
+    "pendingCount": 0,
+    "pendingClaims": [],
     "heroes": [
       {
         "id": "5b1f9a2c-0000-4000-8000-0000000000a1",
@@ -9762,7 +9768,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-任务与签到是本地自建分支新增的日常玩法（AISLG-200）：6 条日常任务按「北京日」（Asia/Shanghai）刷新，完成判定读取当日事件（登录恒完成）；签到每天一次、连续签到 7 天一轮循环。奖励发往主城。
+任务与签到是本地自建分支新增的日常玩法（AISLG-200）：6 条日常任务按「北京日」（Asia/Shanghai）刷新，完成判定读取当日事件（登录恒完成）；签到每天一次、连续签到 7 天一轮循环。奖励发往主城；v170（AISLG-363）起每日登录另奖励 1 张能工巧匠令（artisan_order），响应附道具奖励与能工巧匠令每日使用额度 artisanOrderDaily。
 
 **请求字段**
 
@@ -9772,7 +9778,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| quest | object | 任务与签到状态：{ day（今日北京日 YYYY-MM-DD）, daily（6 条任务）, signin（签到状态） }。daily[]：{ id, title, desc, done（今日是否达成）, claimed（是否已领奖）, reward（资源） }；signin：{ streak（连续天数）, total（累计次数）, todaySigned, days[7]（{ day, reward, claimed }） }。 |
+| quest | object | 任务与签到状态：{ day（今日北京日 YYYY-MM-DD）, daily（6 条任务）, signin（签到状态）, artisanOrderDaily（v170，AISLG-363：能工巧匠令每日额度 { used, limit, remaining, resetAt }） }。daily[]：{ id, title, desc, done（今日是否达成）, claimed（是否已领奖）, reward（资源）, itemRewards（v170：道具奖励数组 [{ itemId, count }]，无则空数组；每日登录含 1 张 artisan_order） }；signin：{ streak（连续天数）, total（累计次数）, todaySigned, days[7]（{ day, reward, claimed }） }。 |
 
 **Agent 提示**：Agent 可查询并代领任务奖励（与玩家同一套规则）。任务 id 与条件在未来版本可能增删，请以本协议响应的 daily 列表为准，不要硬编码。
 
@@ -9812,7 +9818,13 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 0,
             "iron": 0
-          }
+          },
+          "itemRewards": [
+            {
+              "itemId": "artisan_order",
+              "count": 1
+            }
+          ]
         },
         {
           "id": "build",
@@ -9826,7 +9838,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 0,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "recruit",
@@ -9840,7 +9853,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 2000,
             "stone": 0,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "march",
@@ -9854,7 +9868,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 0,
             "iron": 1500
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "research",
@@ -9868,7 +9883,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 1500,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "occupy",
@@ -9882,9 +9898,16 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 1500,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         }
       ],
+      "artisanOrderDaily": {
+        "used": 0,
+        "limit": 10,
+        "remaining": 10,
+        "resetAt": "2026-10-14T16:00:00.000Z"
+      },
       "signin": {
         "streak": 3,
         "total": 10,
@@ -9992,6 +10015,9 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | --- | --- | --- |
 | quest | object | 领取后的任务与签到状态（结构同 GET_DAILY 的 quest）。 |
 | granted | object | 本次发放的资源（{ gold, wood, food, stone, iron }）。 |
+| grantedItems | array | （v170，仅奖励含道具的任务时返回）本次发放的道具 [{ itemId, requested, granted }]（超出堆叠上限的部分 granted < requested）。 |
+| items | object | （v170，仅奖励含道具的任务时返回）领取后的背包全量 { [itemId]: count }。 |
+| paidCounts | object | （v170，仅奖励含道具的任务时返回）每种道具里元宝买的张数。 |
 | city | object | 发奖后的主城状态（字段同 GET_STATE）。 |
 
 **可能错误**：`INVALID_PARAMS`（处置建议见第 4 节）
@@ -10037,7 +10063,13 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 0,
             "iron": 0
-          }
+          },
+          "itemRewards": [
+            {
+              "itemId": "artisan_order",
+              "count": 1
+            }
+          ]
         },
         {
           "id": "build",
@@ -10051,7 +10083,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 0,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "recruit",
@@ -10065,7 +10098,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 2000,
             "stone": 0,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "march",
@@ -10079,7 +10113,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 0,
             "iron": 1500
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "research",
@@ -10093,7 +10128,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 1500,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         },
         {
           "id": "occupy",
@@ -10107,9 +10143,16 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
             "food": 0,
             "stone": 1500,
             "iron": 0
-          }
+          },
+          "itemRewards": []
         }
       ],
+      "artisanOrderDaily": {
+        "used": 0,
+        "limit": 10,
+        "remaining": 10,
+        "resetAt": "2026-10-14T16:00:00.000Z"
+      },
       "signin": {
         "streak": 3,
         "total": 10,
@@ -10201,6 +10244,29 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
       "food": 0,
       "stone": 0,
       "iron": 0
+    },
+    "grantedItems": [
+      {
+        "itemId": "artisan_order",
+        "requested": 1,
+        "granted": 1
+      }
+    ],
+    "items": {
+      "city_order": 0,
+      "city_order_adv": 0,
+      "advisor_order": 0,
+      "truce_card": 0,
+      "trade_permit": 0,
+      "artisan_order": 1
+    },
+    "paidCounts": {
+      "city_order": 0,
+      "city_order_adv": 0,
+      "advisor_order": 0,
+      "truce_card": 0,
+      "trade_permit": 0,
+      "artisan_order": 0
     },
     "city": {
       "id": "c8a1f1de-3b2a-4c5d-8e9f-0a1b2c3d4e5f",
@@ -11390,7 +11456,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-主线任务链（10 环，顺序解锁与领取）、支线任务（并行）与成就（多条 × 3 档，逐档领取）。进度从 events / 建筑等级 / 科技 / 武将 / 签到等既有数据派生，奖励发往主城。
+主线任务链（10 环，顺序解锁与领取）、支线任务（并行）、成就（多条 × 3 档，逐档领取）与每周任务（v171，AISLG-364：按北京时间自然周刷新，每周可领一次，免费奖励丰收令 × 1）。进度从 events / 建筑等级 / 科技 / 武将 / 签到等既有数据派生，资源奖励发往主城，道具奖励进入背包。
 
 **请求字段**
 
@@ -11403,6 +11469,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | main | object | 主线：{ currentIndex（已领取环数）, total, steps[] }。steps[]：{ id, title, desc, reward, done, claimed, unlocked（前置环是否已领，未解锁不可领） }。 |
 | side | array | 支线：{ id, title, desc, reward, done, claimed }。 |
 | achievements | array | 成就：{ id, title, desc, value（当前值）, tiers[] }；tiers[]：{ tier, threshold, reward, done, claimed }。 |
+| weekly | array | （v171，AISLG-364）每周任务：{ id（如 w_harvest）, title, desc, reward（资源）, items（[{ itemId, count }] 道具奖励）, done, claimed, weekStart（本周周一，YYYY-MM-DD，北京时间） }。按自然周刷新，每周可领一次；当前任务 w_harvest 免费奖励丰收令 harvest_order × 1。 |
 
 **Agent 提示**：任务 / 成就 id 与条件未来可能调整，请以响应为准，不要硬编码。
 
@@ -11556,6 +11623,29 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
           }
         ]
       }
+    ],
+    "weekly": [
+      {
+        "id": "w_harvest",
+        "title": "每周登录",
+        "desc": "本周登录游戏，领取丰收令 ×1（每周可领 1 次）",
+        "reward": {
+          "gold": 0,
+          "wood": 0,
+          "food": 0,
+          "stone": 0,
+          "iron": 0
+        },
+        "items": [
+          {
+            "itemId": "harvest_order",
+            "count": 1
+          }
+        ],
+        "done": true,
+        "claimed": false,
+        "weekStart": "2026-10-12"
+      }
     ]
   }
 }
@@ -11565,14 +11655,14 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-领取已完成、未领取的主线 / 支线 / 成就奖励，资源发往主城。条件未达成 / 前置未完成 / 重复领取均返回 INVALID_PARAMS。
+领取已完成、未领取的主线 / 支线 / 成就 / 每周任务奖励，资源发往主城；每周任务的道具奖励（丰收令 × 1）进入背包。条件未达成 / 前置未完成 / 重复领取均返回 INVALID_PARAMS。每周任务每周（北京时间自然周）刷新后可再领一次。
 
 **请求字段**
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| kind | string | 必填。main（主线）/ side（支线）/ achv（成就）。 |
-| id | string | 必填。main/side 用其 id（如 m2 / s_build）；achv 用「成就 id:档位序号」（如 a_build:0，序号从 0 起）。 |
+| kind | string | 必填。main（主线）/ side（支线）/ achv（成就）/ weekly（每周任务，v170）。 |
+| id | string | 必填。main/side/weekly 用其 id（如 m2 / s_build / w_harvest）；achv 用「成就 id:档位序号」（如 a_build:0，序号从 0 起）。 |
 
 **响应 data 字段**
 
@@ -11580,6 +11670,8 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | --- | --- | --- |
 | quests | object | 领取后的任务与成就状态（结构同 GET_QUESTS）。 |
 | granted | object | 本次发放的资源（{ gold, wood, food, stone, iron }）。 |
+| grantedItems | array | （v170，仅含道具奖励的任务，如 weekly）本次实际入包的道具 [{ itemId, count }]（超出堆叠上限的部分作废）。 |
+| items | object | （v170，仅含道具奖励的任务）领取后的背包全量 { [itemId]: count }，与 GET_ITEMS.items 同口径。 |
 | city | object | 发奖后的主城状态（字段同 GET_STATE）。 |
 
 **可能错误**：`INVALID_PARAMS`（处置建议见第 4 节）
@@ -11738,6 +11830,29 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
               "claimed": false
             }
           ]
+        }
+      ],
+      "weekly": [
+        {
+          "id": "w_harvest",
+          "title": "每周登录",
+          "desc": "本周登录游戏，领取丰收令 ×1（每周可领 1 次）",
+          "reward": {
+            "gold": 0,
+            "wood": 0,
+            "food": 0,
+            "stone": 0,
+            "iron": 0
+          },
+          "items": [
+            {
+              "itemId": "harvest_order",
+              "count": 1
+            }
+          ],
+          "done": true,
+          "claimed": false,
+          "weekStart": "2026-10-12"
         }
       ]
     },
@@ -12923,7 +13038,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-主动放弃一座分城（v57，AISLG-153）：分城转回 NPC 城池；主城不可放弃。城内资源、驻军、建筑与建造 / 征兵 / 研究队列作废（不返还），城守武将解除任命、武将本身保留；名下野地转为无主；地块回到同级 NPC 城池（固定城原地恢复为固定 NPC 城，编号 / 名字 / 坐标不变；旧名城恢复为未攻破的名城）。v143（AISLG-316）起总分城数量无上限（branch.limit = -1）；v158（AISLG-341）起普通分城同时持有上限为 5，放弃普通分城可腾出 1 个普通分城名额（主城、固定城、旧名城不计入）。放弃后本账号冷却 = 放弃时的官府等级 天（按时间缩放，占位），冷却内不能再占回该城（占领时返回 DISCARD_COOLDOWN）。发起前须满足：该城没有部队在外（行军 / 返程 / 运输 / 侦察）、该城与其名下野地没有正在途中的行军、没有未结的 NPC 来袭、名下野地无驻军（先用 RECALL_MARCH 召回）。放弃不可撤销，必须显式携带 confirm=true 防误触。
+主动放弃一座分城（v57，AISLG-153）：分城转回 NPC 城池；主城不可放弃。城内资源、驻军、建筑与建造 / 征兵 / 研究队列作废（不返还），城守武将解除任命、武将本身保留；名下野地转为无主；地块回到同级 NPC 城池（固定城原地恢复为固定 NPC 城，编号 / 名字 / 坐标不变；旧名城恢复为未攻破的名城）。v173（AISLG-370）起普通分城与固定城共用 60 座分城上限（取消普通 5 座限制），除主城外的城池加全部城所属野地合计最多 500；放弃分城会释放 1 个分城名额（普通/固定城）并减少合计占用数（含该城所属野地）。放弃后本账号冷却 = 放弃时的官府等级 天（按时间缩放，占位），冷却内不能再占回该城（占领时返回 DISCARD_COOLDOWN）。发起前须满足：该城没有部队在外（行军 / 返程 / 运输 / 侦察）、该城与其名下野地没有正在途中的行军、没有未结的 NPC 来袭、名下野地无驻军（先用 RECALL_MARCH 召回）。放弃不可撤销，必须显式携带 confirm=true 防误触。
 
 **请求字段**
 
@@ -12942,7 +13057,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 **可能错误**：`INVALID_PARAMS`、`DISCARD_MAIN_CITY`、`CITY_IN_BATTLE`、`ARMY_OUTSIDE`、`WILDERNESS_GARRISONED`（处置建议见第 4 节）
 
-**Agent 提示**：放弃前先 GET_STATE：确认目标 cities[] 中 isMain 为 false，并确认没有在途行军。放弃成功后 GET_STATE 的 cities / branch（count 减一）与 fixedCities（该城 ownerId 变回 null，mine 变 false）即时反映；同账号其他在线连接收到 PUSH_CITY_STATE（reason=city_discarded）推送，事件流新增 city_discarded。总分城数量无上限，放弃普通分城会释放 1 个普通分城名额（ordinaryCount 减一，上限 5）；冷却结束前不能占回刚放弃的这一座。
+**Agent 提示**：放弃前先 GET_STATE：确认目标 cities[] 中 isMain 为 false，并确认没有在途行军。放弃成功后 GET_STATE 的 cities / branch（count / totalCount 减一，普通或固定城另使 sharedCount 减一）与 fixedCities（该城 ownerId 变回 null，mine 变 false）即时反映；同账号其他在线连接收到 PUSH_CITY_STATE（reason=city_discarded）推送，事件流新增 city_discarded。冷却结束前不能占回刚放弃的这一座。
 
 **示例**
 
@@ -16398,7 +16513,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | capitalId | string | 新主城（即请求的 cityId）。 |
 | formerCapitalId | string | 原主城（已变为分城）。 |
 | cooldownUntil | string | ISO 8601：下次可再次设为主城的时刻；之前返回 CAPITAL_SWAP_COOLDOWN。 |
-| branchLimit | number | v143（AISLG-316）起分城数量无上限：恒为 -1（无限）。 |
+| branchLimit | number | v173（AISLG-370）起普通分城与固定城共用分城上限：恒为 60。 |
 
 **可能错误**：`INVALID_PARAMS`、`FIXED_CITY_NOT_CAPITAL`、`FAMOUS_CITY_NOT_CAPITAL`、`CAPITAL_SWAP_COOLDOWN`、`CAPITAL_SWAP_UNDER_ATTACK`、`CAPITAL_SWAP_DURABILITY_LOW`（处置建议见第 4 节）
 
@@ -16406,7 +16521,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 **示例**
 
-**设为主城成功（原主城 CITY_ID 变为分城，新主城 0b7e5c1a-… 官府 6 级；分城数量无上限，branchLimit 为 -1）**
+**设为主城成功（原主城 CITY_ID 变为分城，新主城 0b7e5c1a-… 官府 6 级；v173 起 branchLimit 为 60）**
 
 请求：
 
@@ -16432,7 +16547,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
     "capitalId": "0b7e5c1a-3d2f-4e8a-9c61-2f4a8d9e1b07",
     "formerCapitalId": "c8a1f1de-3b2a-4c5d-8e9f-0a1b2c3d4e5f",
     "cooldownUntil": "2026-10-29T08:00:00.000Z",
-    "branchLimit": -1
+    "branchLimit": 60
   }
 }
 ```
@@ -19139,7 +19254,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-返回账号的道具背包 items（每种道具的总数）、每种道具里元宝买的张数 paidCounts（= 换季后保留的数量）、全部道具定义 catalog（名称、说明、礼金单价 shopPrice、元宝单价 ingotPrice，null 表示该货币不卖，堆叠上限 stackMax）、礼金余额 gift 与元宝余额 ingot。商店出售的是 shopPrice 或 ingotPrice 非 null 的道具：迁城令（city_order，礼金 30 / 元宝 30，堆叠上限 99）；高级迁城令（city_order_adv，礼金 50 / 元宝 50，堆叠上限 99）；幕僚令（advisor_order，礼金 500 / 元宝 500，堆叠上限 99）；免战牌（truce_card，礼金 50 / 元宝 50，堆叠上限 99）；通商令（trade_permit，礼金 150 / 元宝 150，堆叠上限 99）。礼金是每季免费发的，换季清零、礼金买的道具也换季作废；元宝是付费货币，永久保留、元宝买的道具换季保留（paidCounts）。
+返回账号的道具背包 items（每种道具的总数）、每种道具里元宝买的张数 paidCounts（= 换季后保留的数量）、全部道具定义 catalog（名称、说明、礼金单价 shopPrice、元宝单价 ingotPrice，null 表示该货币不卖，堆叠上限 stackMax）、礼金余额 gift、元宝余额 ingot 与能工巧匠令今日额度 artisanOrderDaily。商店出售的是 shopPrice 或 ingotPrice 非 null 的道具：迁城令（city_order，礼金 30 / 元宝 30，堆叠上限 99）；高级迁城令（city_order_adv，礼金 50 / 元宝 50，堆叠上限 99）；幕僚令（advisor_order，礼金 500 / 元宝 500，堆叠上限 99）；免战牌（truce_card，礼金 50 / 元宝 50，堆叠上限 99）；通商令（trade_permit，礼金 150 / 元宝 150，堆叠上限 99）；能工巧匠令（artisan_order，礼金 10 / 元宝 10，堆叠上限 99）；丰收令（harvest_order，礼金 50 / 元宝 50，堆叠上限 99）。礼金是每季免费发的，换季清零、礼金买的道具也换季作废；元宝是付费货币，永久保留、元宝买的道具换季保留（paidCounts）。能工巧匠令（v170，AISLG-363）礼金 / 元宝单价均为 10、堆叠上限 99；每日任务「每日登录」免费发 1 张；每账号每游戏日最多成功使用 10 张，与其它道具独立计数。v171 新增可购买 / 可使用的丰收令（harvest_order，50 礼金 / 50 元宝）：规则、每日剩余次数、生效对象与可选目标见 harvestOrder。
 
 **请求字段**
 
@@ -19158,9 +19273,11 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | agentSlotCount | number | （v127，AISLG-292；v144）幕僚令生效中的额外 Agent 连接条数；未生效为 0。前 3 张同时提升 Agent 请求额度。 |
 | agentConnLimit | number | （v127）账号当前的 Agent 连接上限 = 基础上限（默认 3）+ agentSlotCount。 |
 | tradePermitUntil | string \| null | （v168，AISLG-349）通商令生效截止时刻（ISO 时间，固定对齐本赛季结束时间，新赛季清空）；null = 未生效或已过期。 |
+| artisanOrderDaily | object | （v170，AISLG-363）能工巧匠令今日使用额度：{ used, limit（10）, remaining, resetAt（ISO 8601） }。与 GET_STATE / GET_DAILY 的 artisanOrderDaily 同口径。 |
 | itemTruceCityId | string \| null | （v158，AISLG-342）当前免战牌保护的本账号城池 UUID；未生效或城池已失守为 null。 |
 | itemTruceUntil | string \| null | （v158，AISLG-342）当前免战牌到期时刻（ISO 8601）；未生效或城池已失守为 null。 |
 | itemTruceNextAt | string \| null | （v158，AISLG-342）下次可使用免战牌的时刻（ISO 8601，账号共享 24 小时冷却基准随缩放）；可用时为 null。 |
+| harvestOrder | object | （v171，AISLG-364）丰收令账号级状态：{ dailyUsed, dailyLimit（10）, dailyRemaining, resetAt, active[]（{ targetType: city\|tile, cityId, cityName, x?, y?, until }）, targets: { cities[]（{ cityId, cityName, isMain, until }）, tiles[]（{ x, y, terrain, level, cityId, cityName, until }） } }。展示规则、剩余次数与可选目标用。 |
 
 **Agent 提示**：买道具前先用本协议看 shopPrice 与 gift，BUY_ITEM 必须带上你看到的单价（expectedPrice）。
 
@@ -19191,14 +19308,18 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
       "city_order_adv": 0,
       "advisor_order": 1,
       "truce_card": 1,
-      "trade_permit": 0
+      "trade_permit": 0,
+      "artisan_order": 2,
+      "harvest_order": 2
     },
     "paidCounts": {
       "city_order": 1,
       "city_order_adv": 0,
       "advisor_order": 0,
       "truce_card": 0,
-      "trade_permit": 0
+      "trade_permit": 0,
+      "artisan_order": 1,
+      "harvest_order": 1
     },
     "catalog": [
       {
@@ -19255,6 +19376,28 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
         "shopPrice": 150,
         "ingotPrice": 150,
         "stackMax": 99
+      },
+      {
+        "id": "artisan_order",
+        "name": "能工巧匠令",
+        "nameEn": "Artisan Order",
+        "desc": "消耗 1 张，令自己主城 / 分城一座在建的农田、伐木场、采石场、铁矿或官府缩短 30 分钟实际剩余施工时间；新建与升级均可用，连续升级剩余时间顺延至同一建筑后续等级。仅对正在施工的任务使用（排队中 / 已完成 / 城墙等其它建筑不可用）。每账号每游戏日最多成功使用 10 张（与其它道具独立计数），礼金购买 / 任务发放部分换季清空，元宝购买部分跨季保留。",
+        "descEn": "Uses 1 order to shorten an active construction or upgrade of your Farm, Lumber Mill, Quarry, Iron Mine or Government in your main or branch city by 30 minutes of actual remaining time. Works for new builds and upgrades; leftover reduction carries over to later levels of the same continuous upgrade. Only active construction tasks qualify (queued, completed, walls and other buildings are rejected). At most 10 successful uses per account per game day (counted separately from other items). Gift-bought or quest-granted copies are cleared at season reset; ingot-bought copies are kept.",
+        "kind": "order",
+        "shopPrice": 10,
+        "ingotPrice": 10,
+        "stackMax": 99
+      },
+      {
+        "id": "harvest_order",
+        "name": "丰收令",
+        "nameEn": "Harvest Order",
+        "desc": "指定自己一座城或一块已占领野地，对应产出翻倍 12 小时。城池仅农田/伐木场/采石场/铁矿/官府建筑产量翻倍（含金币）；野地仅该地占领收益与驻军采集翻倍（储量与扣减不变）。同目标再用延长 12 小时，不同目标可同时生效；每账号每日最多使用 10 张（按游戏日）。",
+        "descEn": "Target one of your cities or one occupied wilderness tile to double its matching output for 12 hours. City mode doubles farm/lumber mill/quarry/iron mine/government building output only (including gold); wilderness mode doubles only that tile's occupation income and garrison gathering (reserve cap, drain and recovery unchanged). Reusing on the same target adds 12 hours; different targets can run together; at most 10 uses per account per game day.",
+        "kind": "order",
+        "shopPrice": 50,
+        "ingotPrice": 50,
+        "stackMax": 99
       }
     ],
     "gift": 600,
@@ -19265,7 +19408,38 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
     "tradePermitUntil": null,
     "itemTruceCityId": null,
     "itemTruceUntil": null,
-    "itemTruceNextAt": null
+    "itemTruceNextAt": null,
+    "artisanOrderDaily": {
+      "used": 0,
+      "limit": 10,
+      "remaining": 10,
+      "resetAt": "2026-10-04T16:00:00.000Z"
+    },
+    "harvestOrder": {
+      "dailyUsed": 1,
+      "dailyLimit": 10,
+      "dailyRemaining": 9,
+      "resetAt": "2026-10-08T16:00:00.000Z",
+      "active": [
+        {
+          "targetType": "city",
+          "cityId": "1a2b3c4d-0000-4000-8000-000000000001",
+          "cityName": "主城",
+          "until": "2026-10-07T22:00:00.000Z"
+        }
+      ],
+      "targets": {
+        "cities": [
+          {
+            "cityId": "1a2b3c4d-0000-4000-8000-000000000001",
+            "cityName": "主城",
+            "isMain": true,
+            "until": "2026-10-07T22:00:00.000Z"
+          }
+        ],
+        "tiles": []
+      }
+    }
   }
 }
 ```
@@ -20267,11 +20441,11 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 }
 ```
 
-### op 159 · USE_ITEM — 使用道具（幕僚令 / 免战牌 / 通商令；v126 AISLG-291；v158 AISLG-342；v163 AISLG-344；v168 AISLG-349）
+### op 159 · USE_ITEM — 使用道具（幕僚令 / 免战牌 / 通商令 / 能工巧匠令 / 丰收令；v126 AISLG-291；v158 AISLG-342；v163 AISLG-344；v168 AISLG-349；v170 AISLG-363；v171 AISLG-364）
 
 `C→S` 请求-响应 · 需登录后发送
 
-使用 1 张背包里的道具。目前支持 advisor_order（幕僚令）、truce_card（免战牌）与 trade_permit（通商令）：
+使用 1 张背包里的道具。目前支持 advisor_order（幕僚令）、truce_card（免战牌）、trade_permit（通商令）、artisan_order（能工巧匠令）与 harvest_order（丰收令）：
 
 1) **advisor_order（幕僚令）**：账号的额外 Agent 连接名额 +1（见 LOGIN 的 Agent 连接上限说明），有效期**固定对齐当前活跃赛季的结束时间（end_at），新赛季换季清空**（v163，AISLG-344；不再按每张延期 7 天，也不再设 28 天上限）。所有额外连接共用同一个到期时刻；已过期（或没有）时先视为额外 0 条；之后额外条数 = min(原条数 + 1, 10 − 基础上限)，Agent 连接总数最多 10 条。若额外条数已满（总数达 10 条）或当前无进行中赛季 / 本赛季已结束，则拒绝（ADVISOR_ORDER_MAX_DURATION，不消耗，data.reason 为 slot_full 或 season_ended）。换季时清空所有账号已生效的幕僚令（agent_slot_count = 0、agent_slot_until = NULL，API 请求额度缓存同步失效）；若在线 Agent 数超过上限，服务端在 1 分钟内关掉登录最早的那条（close code 4004，同 v124，不要自动重连）。背包里未使用的幕僚令仍沿用元宝购买保留、礼金购买清空的规则。成功后向该账号其他在线连接推送 PUSH_ACCOUNT_STATE（reason = items_changed，带 agentSlotUntil / agentSlotCount / agentConnLimit）。v144（AISLG-318）：生效中的幕僚令还提升 Agent 的每分钟请求额度——第 1～3 张每张加 GET_STATE 200 / GET_WORLD_MAP 200 / GET_TILE 600、合计 +1000（基础 2000 → 3000 / 4000 / 5000），第 4 张起只加连接名额；最多计 3 张，与在线 Agent 连接数无关。
 
@@ -20279,14 +20453,21 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 3) **trade_permit（通商令，v168 AISLG-349）**：本赛季有效、**不可叠加**、新赛季清空。消耗 1 张（优先扣礼金购买的免费部分），将 tradePermitUntil 设为当前活跃赛季的 end_at；生效期间交易所每日成交上限额外 +500,000 × 全局时间缩放、同时挂单上限 +5（5 → 10 张）。若本赛季已生效则拒绝（TRADE_PERMIT_ACTIVE，不消耗）；若无进行中赛季或本赛季已结束则拒绝（TRADE_PERMIT_NO_SEASON，不消耗）。换季重置清空所有账号的 trade_permit_until = NULL（背包未用道具仍按元宝保留、礼金清空处理）。成功后推送 PUSH_ACCOUNT_STATE（reason = items_changed，带 tradePermitUntil）。
 
+4) **artisan_order（能工巧匠令，v170 AISLG-363）**：必填 data.buildId（自己主城 / 分城在建建造条目的 UUID；可选 data.cityId 校验归属）。消耗 1 张，令该条目缩短 30 分钟**实际剩余施工时间**：仅支持自己的农田、伐木场、采石场、铁矿与官府；新建与升级均可用（无等级门槛），保留原有资源成本与升级条件；仅对 status=building 且 dueAt 未到的在建任务生效（城墙等其它建筑返回 ARTISAN_ORDER_TARGET_INVALID；仅排队 / 已完成 / 已取消 / 已到期返回 ARTISAN_ORDER_TARGET_NOT_ACTIVE，均不扣道具不占次数）。剩余超过 30 分钟时 dueAt 直接前移 30 分钟；剩余不足 30 分钟时当前级立即完成（立即结算产量、写入建筑等级、触发完成事件并按现有规则激活该城排队下一条），剩余加速时间顺延到同一建筑的后续连续升级、逐级结算，不传给其它建筑。每账号每游戏日最多成功使用 10 张（按游戏日重置，所有城池 / 目标 / 获取来源 / 玩家与 Agent 共用），第 11 张返回 ARTISAN_ORDER_DAILY_LIMIT（不扣道具）；库存不足返回 INSUFFICIENT_ITEM。优先消耗任务奖励 / 礼金购买的库存，换季时这两类清空、元宝购买的库存跨季保留。成功后响应附 build（加速后的建造视图）、completedLevels、activatedBuilds 与 artisanOrderDaily，并向同账号其他连接推送 PUSH_ACCOUNT_STATE（reason = items_changed，带 artisanOrderDaily）与对应 PUSH_BUILD_STATE。
+
+5) **harvest_order（丰收令，v171 AISLG-364）**：无等级门槛。目标二选一：传 data.cityId（自己的主城或分城）或同时传 data.x 与 data.y（自己已占领的一块野地，含金矿）；两者都给或都不给返回 INVALID_PARAMS，不是自己的 / 未占领返回 HARVEST_ORDER_TARGET_INVALID（均不消耗）。每张基准持续 12 小时（随全局时间缩放）；同一目标已有生效时再用延长 12 小时、倍率维持 2 倍，不同目标可同时生效（入口按城池 / 野地分开）。单城模式只翻倍该城农田 / 伐木场 / 采石场 / 铁矿 / 官府的**建筑产量**（含金币），城池基础产量（四资源 100/h）、所属野地产出与人口增长不翻倍；野地模式只翻倍该块野地的占领收益与驻军实际采集收益，连片加成正常计算、不扩散到相邻野地，储量上限 / 扣减 / 恢复速度不变，采空后只对实际可采到部分加倍。既有科技 / 城守 / 名城 / 扩张折扣照常叠加，军队耗粮正常扣除，储存上限不变；掠夺 / 任务奖励等不受影响。每账号每游戏日最多成功使用 10 张（所有目标、来源与玩家 / Agent 共用额度，按游戏日重置，与其它道具独立计数）；超出返回 HARVEST_ORDER_DAILY_LIMIT（不消耗）。失去目标（城池易主 / 放弃 / 删除，野地被抢 / 放弃 / 收回）效果立即终止，新占领者不继承。结算按生效区间分段：跨日、离线、升级、驻军变化、采空、满仓、到期、易主均不追溯历史或过期多发。消耗优先扣免费（任务 / 礼金）库存，元宝购买的库存换季保留。成功后返回 harvestOrderUntil / harvestOrderExtended / targetType 与最新 harvestOrder 状态，并推送 PUSH_ACCOUNT_STATE（reason=items_changed）与 PUSH_CITY_STATE（reason=harvest_changed）。
+
 玩家与 Agent 都可以使用。
 
 **请求字段**
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| itemId | string | 必填。支持 advisor_order、truce_card 或 trade_permit。 |
-| cityId | string | （v158，truce_card 必填）要挂免战牌的本账号城池 UUID。 |
+| itemId | string | 必填。支持 advisor_order、truce_card、trade_permit、artisan_order 或 harvest_order。 |
+| cityId | string | （v158，truce_card 必填；v170 artisan_order 可选；v171 harvest_order 单城模式必填）要挂免战牌或使用丰收令的本账号城池 UUID；artisan_order 时可选定目标所属城池（给了就必须与 buildId 所属城一致，否则 ARTISAN_ORDER_TARGET_INVALID）。 |
+| buildId | string | （v170，artisan_order 必填）要加速的在建建造条目 UUID（来自 GET_STATE / GET_CITIES_STATE 的 city.queue 中 status=building 的条目）。缺失或非 UUID 返回 INVALID_PARAMS。 |
+| x | number | （v171，harvest_order 野地模式必填，需与 y 同时提供）本账号已占领野地的坐标 x。 |
+| y | number | （v171，harvest_order 野地模式必填，需与 x 同时提供）本账号已占领野地的坐标 y。 |
 
 **响应 data 字段**
 
@@ -20303,10 +20484,21 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | cityId | string | （v158，仅 truce_card）免战牌生效的城池 UUID。 |
 | itemTruceUntil | string \| null | （v158，仅 truce_card）该城道具免战截止时刻（ISO 8601）。 |
 | itemTruceNextAt | string \| null | （v158，仅 truce_card）下次可使用免战牌的时刻（ISO 8601，账号共享冷却）。 |
+| buildId | string | （v170，仅 artisan_order）本次加速的建造条目 UUID。 |
+| build | object | （v170，仅 artisan_order）加速后的建造视图（结构同 BUILD 响应的 build）；立即完成时 status=completed，连续升级顺延且未完成时为下一级 building。 |
+| completedLevels | array | （v170，仅 artisan_order）本次加速立即完成的等级列表（如 [5,6]）；未立即完成为空数组。 |
+| activatedBuilds | array | （v170，仅 artisan_order）立即完成让出在建位后，本城排队被激活的建造视图列表。 |
+| artisanOrderDaily | object | （v170，仅 artisan_order）使用后的能工巧匠令每日额度 { used, limit, remaining, resetAt }。 |
+| targetType | string | （v171，仅 harvest_order）本次目标类型：city 或 tile。 |
+| x | number | （v171，仅 harvest_order 且 targetType=tile）目标野地坐标 x。 |
+| y | number | （v171，仅 harvest_order 且 targetType=tile）目标野地坐标 y。 |
+| harvestOrderUntil | string | （v171，仅 harvest_order）本次使用后的生效截止时刻（ISO 8601；同目标已有生效时为原截止 + 12 小时）。 |
+| harvestOrderExtended | boolean | （v171，仅 harvest_order）是否在原生效期上延长（true = 同目标叠加，false = 新开启）。 |
+| harvestOrder | object | （v171，仅 harvest_order）使用后的丰收令账号状态（结构同 GET_ITEMS 的 harvestOrder）。 |
 
-**可能错误**：`INVALID_PARAMS`、`ITEM_NOT_USABLE`、`INSUFFICIENT_ITEM`、`ADVISOR_ORDER_MAX_DURATION`、`TRADE_PERMIT_ACTIVE`、`TRADE_PERMIT_NO_SEASON`、`ITEM_TRUCE_ACTIVE`、`ITEM_TRUCE_COOLDOWN`、`ITEM_TRUCE_INCOMING`、`ITEM_TRUCE_DURABILITY`（处置建议见第 4 节）
+**可能错误**：`INVALID_PARAMS`、`ITEM_NOT_USABLE`、`INSUFFICIENT_ITEM`、`ADVISOR_ORDER_MAX_DURATION`、`TRADE_PERMIT_ACTIVE`、`TRADE_PERMIT_NO_SEASON`、`ITEM_TRUCE_ACTIVE`、`ITEM_TRUCE_COOLDOWN`、`ITEM_TRUCE_INCOMING`、`ITEM_TRUCE_DURABILITY`、`ARTISAN_ORDER_TARGET_INVALID`、`ARTISAN_ORDER_TARGET_NOT_ACTIVE`、`ARTISAN_ORDER_DAILY_LIMIT`、`HARVEST_ORDER_DAILY_LIMIT`、`HARVEST_ORDER_TARGET_INVALID`（处置建议见第 4 节）
 
-**Agent 提示**：只在玩家明确要用时调用。幕僚令每张多挂 1 个 Agent 连接（前 3 张兼提升请求额度），仅在本赛季有效、新赛季清空，调用前请确认本赛季剩余时间。免战牌仅保护指定单城免受玩家攻击 / 侦察 / 进攻计谋（不防 NPC 与势力），触发全账号 24 小时冷却；使用前请确认 cityId 无来袭玩家部队、分城城防已满 100。
+**Agent 提示**：只在玩家明确要用时调用。幕僚令每张多挂 1 个 Agent 连接（前 3 张兼提升请求额度），仅在本赛季有效、新赛季清空，调用前请确认本赛季剩余时间。免战牌仅保护指定单城免受玩家攻击 / 侦察 / 进攻计谋（不防 NPC 与势力），触发全账号 24 小时冷却；使用前请确认 cityId 无来袭玩家部队、分城城防已满 100。能工巧匠令只对四种资源建筑与官府的在建任务生效（无等级门槛，新建 / 升级均可），每张缩短 30 分钟实际剩余施工时间、连续升级顺延，每账号每游戏日最多成功 10 张（先看 artisanOrderDaily.remaining）；排队中 / 已完成 / 城墙等目标不要调用。丰收令每日最多 10 张（与其它道具独立），先用 GET_ITEMS 的 harvestOrder 看剩余次数、生效对象与可选目标；单城用 cityId、野地用 x+y（二选一），目标失去后效果立即终止。
 
 **示例**
 
@@ -20406,6 +20598,137 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 }
 ```
 
+**使用 1 张丰收令：单城模式（主城建筑产量翻倍 12 小时）**
+
+请求：
+
+```json
+{
+  "op": 159,
+  "seq": 70,
+  "data": {
+    "itemId": "harvest_order",
+    "cityId": "1a2b3c4d-0000-4000-8000-000000000001"
+  }
+}
+```
+
+成功响应：
+
+```json
+{
+  "op": 159,
+  "seq": 70,
+  "ok": true,
+  "data": {
+    "itemId": "harvest_order",
+    "cityId": "1a2b3c4d-0000-4000-8000-000000000001",
+    "count": 1,
+    "paidCount": 1,
+    "targetType": "city",
+    "harvestOrderUntil": "2026-10-08T00:00:00.000Z",
+    "harvestOrderExtended": false,
+    "harvestOrder": {
+      "dailyUsed": 1,
+      "dailyLimit": 10,
+      "dailyRemaining": 9,
+      "resetAt": "2026-10-08T16:00:00.000Z",
+      "active": [
+        {
+          "targetType": "city",
+          "cityId": "1a2b3c4d-0000-4000-8000-000000000001",
+          "cityName": "主城",
+          "until": "2026-10-08T00:00:00.000Z"
+        }
+      ],
+      "targets": {
+        "cities": [
+          {
+            "cityId": "1a2b3c4d-0000-4000-8000-000000000001",
+            "cityName": "主城",
+            "isMain": true,
+            "until": "2026-10-08T00:00:00.000Z"
+          }
+        ],
+        "tiles": []
+      }
+    }
+  }
+}
+```
+
+**使用 1 张丰收令：野地模式（已占领野地产出翻倍 12 小时）**
+
+请求：
+
+```json
+{
+  "op": 159,
+  "seq": 71,
+  "data": {
+    "itemId": "harvest_order",
+    "x": 12,
+    "y": 34
+  }
+}
+```
+
+成功响应：
+
+```json
+{
+  "op": 159,
+  "seq": 71,
+  "ok": true,
+  "data": {
+    "itemId": "harvest_order",
+    "cityId": "1a2b3c4d-0000-4000-8000-000000000001",
+    "x": 12,
+    "y": 34,
+    "count": 0,
+    "paidCount": 0,
+    "targetType": "tile",
+    "harvestOrderUntil": "2026-10-08T00:00:00.000Z",
+    "harvestOrderExtended": false
+  }
+}
+```
+
+**每日已用满 10 张：HARVEST_ORDER_DAILY_LIMIT（不消耗道具）**
+
+请求：
+
+```json
+{
+  "op": 159,
+  "seq": 72,
+  "data": {
+    "itemId": "harvest_order",
+    "cityId": "1a2b3c4d-0000-4000-8000-000000000001"
+  }
+}
+```
+
+失败响应（`HARVEST_ORDER_DAILY_LIMIT`）：
+
+```json
+{
+  "op": 159,
+  "seq": 72,
+  "ok": false,
+  "error": {
+    "code": "HARVEST_ORDER_DAILY_LIMIT",
+    "message": "今日丰收令使用次数已达上限（每账号每日 10 张）"
+  },
+  "data": {
+    "limit": 10,
+    "used": 10,
+    "remaining": 0,
+    "resetAt": "2026-10-08T16:00:00.000Z"
+  }
+}
+```
+
 **额外条数已满（总数达 10 条）：被拒，不消耗**
 
 请求：
@@ -20438,6 +20761,58 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
     "agentSlotUntil": "2027-01-17T04:01:30.671Z",
     "agentSlotCount": 7,
     "agentConnLimit": 10
+  }
+}
+```
+
+**使用 1 张能工巧匠令加速在建农田（剩余 50 分钟 → 20 分钟）**
+
+请求：
+
+```json
+{
+  "op": 159,
+  "seq": 70,
+  "data": {
+    "itemId": "artisan_order",
+    "buildId": "b1c2d3e4-0000-4000-8000-000000000010"
+  }
+}
+```
+
+成功响应：
+
+```json
+{
+  "op": 159,
+  "seq": 70,
+  "ok": true,
+  "data": {
+    "itemId": "artisan_order",
+    "count": 1,
+    "paidCount": 0,
+    "buildId": "b1c2d3e4-0000-4000-8000-000000000010",
+    "cityId": "1a2b3c4d-0000-4000-8000-000000000001",
+    "build": {
+      "id": "b1c2d3e4-0000-4000-8000-000000000010",
+      "cityId": "c8a1f1de-3b2a-4c5d-8e9f-0a1b2c3d4e5f",
+      "kind": "farm",
+      "status": "building",
+      "level": 1,
+      "toLevel": null,
+      "initiator": "agent",
+      "startedAt": "2026-09-25T08:00:00.000Z",
+      "dueAt": "2026-10-03T12:20:00.000Z",
+      "completedAt": null
+    },
+    "completedLevels": [],
+    "activatedBuilds": [],
+    "artisanOrderDaily": {
+      "used": 1,
+      "limit": 10,
+      "remaining": 9,
+      "resetAt": "2026-10-04T16:00:00.000Z"
+    }
   }
 }
 ```
@@ -20655,7 +21030,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | account.newbieUntil | string \| null | 新手保护截止（ISO 8601；已出保为 null），与 GET_STATE 的 city.newbieUntil 同口径。 |
 | account.shieldUntil | string \| null | 主动免战截止（ISO 8601；未开启为 null），与 GET_STATE 的 city.shieldUntil 同口径。 |
 | account.shieldNextAt | string \| null | 下一次可开启主动免战的时刻（ISO 8601；当前可开启为 null），与 GET_STATE 的 city.shieldNextAt 同口径。 |
-| account.itemTruceNextAt | string \| null | 免战牌账号共享冷却截止（v158，AISLG-342；ISO 8601；当前可用为 null），与 GET_STATE 的 city.itemTruceNextAt 同口径。 |
+| account.itemTruceNextAt / harvestOrderUntil（v171 丰收令单城到期时刻，null = 未生效） | string \| null | 免战牌账号共享冷却截止（v158，AISLG-342；ISO 8601；当前可用为 null），与 GET_STATE 的 city.itemTruceNextAt 同口径。 |
 | cities | array | 所选城池的经营状态。每项字段与 GET_STATE 的 city 同名同口径；省略的字段见 summary。 |
 | cities[].id / cities[].name / cities[].isMain / cities[].level / cities[].title / cities[].x / cities[].y | string / number / boolean | 城池标识、名称、是否主城（创建最早的城）、等级（= 官府等级）、称号与坐标，口径同 GET_STATE 的 cities[] / city。 |
 | cities[].famousName / cities[].famousExpiresAt / cities[].productionBonusPercent / cities[].famousEffect | string \| null / number / object \| null | 名城标记、任期到期时刻、独占产量加成百分数与名城独有效果，口径同 GET_STATE 的 city 同名字段。 |
@@ -21278,7 +21653,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | cityId | string | 必填。待转让的固定城 UUID。 |
-| toAccountId | string | 必填。接收方账号 UUID（须与发起方同盟满 24 小时，主城官府 ≥ 3 级）。 |
+| toAccountId | string | 必填。接收方账号 UUID（须与发起方同盟满 24 小时，主城官府 ≥ 3 级，且接收方普通+固定分城 < 60、非主城+全部所属野地 < 500，AISLG-370）。 |
 
 **响应 data 字段**
 
@@ -21286,7 +21661,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | --- | --- | --- |
 | transfer | object | 新建的转让申请对象。 |
 
-**可能错误**：`INVALID_PARAMS`、`TRANSFER_NOT_FIXED_CITY`、`TRANSFER_NOT_SAME_ALLIANCE`、`TRANSFER_ALLY_TOO_SHORT`、`TRANSFER_COOLDOWN`、`TRANSFER_EXISTS`、`TRANSFER_TARGET_GOV_LOW`、`TRANSFER_DURABILITY_LOW`、`TRANSFER_UNDER_ATTACK`、`TRANSFER_IN_TRUCE`（处置建议见第 4 节）
+**可能错误**：`INVALID_PARAMS`、`TRANSFER_NOT_FIXED_CITY`、`TRANSFER_NOT_SAME_ALLIANCE`、`TRANSFER_ALLY_TOO_SHORT`、`TRANSFER_COOLDOWN`、`TRANSFER_EXISTS`、`TRANSFER_TARGET_GOV_LOW`、`BRANCH_LIMIT`、`TERRITORY_TOTAL_LIMIT`、`TRANSFER_DURABILITY_LOW`、`TRANSFER_UNDER_ATTACK`、`TRANSFER_IN_TRUCE`（处置建议见第 4 节）
 
 **示例**
 
@@ -21403,7 +21778,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | cityId | string | 确认成功时返回目标城池 UUID。 |
 | cooldownUntil | string | 确认成功时返回单城冷却截止时刻（ISO 8601）。 |
 
-**可能错误**：`INVALID_PARAMS`、`TRANSFER_NOT_FOUND`、`TRANSFER_EXPIRED`、`TRANSFER_FORBIDDEN`、`TRANSFER_NOT_FIXED_CITY`、`TRANSFER_NOT_SAME_ALLIANCE`、`TRANSFER_ALLY_TOO_SHORT`、`TRANSFER_COOLDOWN`、`TRANSFER_TARGET_GOV_LOW`、`TRANSFER_DURABILITY_LOW`、`TRANSFER_UNDER_ATTACK`、`TRANSFER_IN_TRUCE`（处置建议见第 4 节）
+**可能错误**：`INVALID_PARAMS`、`TRANSFER_NOT_FOUND`、`TRANSFER_EXPIRED`、`TRANSFER_FORBIDDEN`、`TRANSFER_NOT_FIXED_CITY`、`TRANSFER_NOT_SAME_ALLIANCE`、`TRANSFER_ALLY_TOO_SHORT`、`TRANSFER_COOLDOWN`、`TRANSFER_TARGET_GOV_LOW`、`BRANCH_LIMIT`、`TERRITORY_TOTAL_LIMIT`、`TRANSFER_DURABILITY_LOW`、`TRANSFER_UNDER_ATTACK`、`TRANSFER_IN_TRUCE`（处置建议见第 4 节）
 
 **示例**
 
@@ -21544,7 +21919,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-仅联盟盟主（leader）与副盟主（vice）可调用（玩家与 Agent 通用）。支持通过 fromCityId 指定集合点城池（须属于发起人，缺省主城）。开放目标：他人玩家分城（含固定城 / 洛阳，支持 plunder / occupy）、NPC 城（含固定 NPC 城，支持 plunder / occupy）、势力老巢（仅 plunder）。拒绝他人主城、自己城池与野地。occupy 任务接城人默认为发起人。可选同时传入 cityId + troops（及可选 heroId）在创建时参战锁兵（从集合点本城出兵则立即 arrived，否则进入第一段 marching_to_rally）。
+仅联盟盟主（leader）与副盟主（vice）可调用（玩家与 Agent 通用）。支持通过 fromCityId 指定集合点城池（须属于发起人，缺省主城）。开放目标：他人玩家分城（含固定城 / 洛阳，支持 plunder / occupy）、NPC 城（含固定 NPC 城，支持 plunder / occupy）、势力老巢（仅 plunder）。拒绝他人主城、自己城池与野地。occupy 任务接城人默认为发起人；占领资格与 MARCH 同口径（AISLG-369：玩家分城不比较官府等级、也不要求主城官府 ≥ 3；无主 NPC 城仍要求主城官府 ≥ 3 且出发城官府 ≥ 目标城等级）。可选同时传入 cityId + troops（及可选 heroId）在创建时参战锁兵（从集合点本城出兵则立即 arrived，否则进入第一段 marching_to_rally）。
 
 **请求字段**
 
@@ -21564,7 +21939,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | --- | --- | --- |
 | rally | object | 新建的集结详情视图。 |
 
-**可能错误**：`INVALID_PARAMS`、`ALLIANCE_NOT_IN`、`RALLY_FORBIDDEN`、`RALLY_LIMIT`、`RALLY_TARGET_INVALID`、`ALLY_NOT_ATTACKABLE`、`NEWBIE_PROTECTED`、`TARGET_IN_TRUCE`、`SELF_TRUCE_ACTIVE`、`LUOYANG_CLOSED`、`PLUNDER_COOLDOWN`、`NPC_CITY_NOT_OCCUPIABLE`、`GOVERNMENT_TOO_LOW`、`BRANCH_LIMIT`、`TARGET_LEVEL_TOO_HIGH`、`NOBILITY_TOO_LOW`、`FAMOUS_BANNED`、`DISCARD_COOLDOWN`、`CITY_AMBUSHED`、`DEPLOY_LIMIT`、`INSUFFICIENT_TROOPS`（处置建议见第 4 节）
+**可能错误**：`INVALID_PARAMS`、`ALLIANCE_NOT_IN`、`RALLY_FORBIDDEN`、`RALLY_LIMIT`、`RALLY_TARGET_INVALID`、`ALLY_NOT_ATTACKABLE`、`NEWBIE_PROTECTED`、`TARGET_IN_TRUCE`、`SELF_TRUCE_ACTIVE`、`LUOYANG_CLOSED`、`PLUNDER_COOLDOWN`、`NPC_CITY_NOT_OCCUPIABLE`、`GOVERNMENT_TOO_LOW`、`BRANCH_LIMIT`、`TERRITORY_TOTAL_LIMIT`、`TARGET_LEVEL_TOO_HIGH`、`NOBILITY_TOO_LOW`、`FAMOUS_BANNED`、`DISCARD_COOLDOWN`、`CITY_AMBUSHED`、`DEPLOY_LIMIT`、`INSUFFICIENT_TROOPS`（处置建议见第 4 节）
 
 **示例**
 
@@ -21898,7 +22273,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `C→S` 请求-响应 · 需登录后发送
 
-仅盟主 / 副盟主可确认发车。要求至少有 1 支已到位（status=arrived）的队伍（若全在赶往集合点途中则返回 RALLY_NO_ARRIVED_MEMBERS）。允许提前发车：尚在 marching_to_rally 的队伍会自动移出并按已走时长原地折返。已到位队伍合并从集合点出发前往目标，按合并编队最慢兵种速度与发起人行军科技统一计算 arriveAt；发车瞬间向守方与协防方推送带 rally 标记的 PUSH_ATTACK_WARNING（进攻方城池为集合点）。
+仅盟主 / 副盟主可确认发车。要求至少有 1 支已到位（status=arrived）的队伍（若全在赶往集合点途中则返回 RALLY_NO_ARRIVED_MEMBERS）。允许提前发车：尚在 marching_to_rally 的队伍会自动移出并按已走时长原地折返。已到位队伍合并从集合点出发前往目标，按合并编队最慢兵种速度与发起人行军科技统一计算 arriveAt；发车与到达结算时对 task=occupy 复核发起人分城上限 60（BRANCH_LIMIT）与合计上限 500（TERRITORY_TOTAL_LIMIT，AISLG-370）。发车瞬间向守方与协防方推送带 rally 标记的 PUSH_ATTACK_WARNING（进攻方城池为集合点）。
 
 **请求字段**
 
@@ -21913,7 +22288,7 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 | rally | object | 状态变为 marching 并带 launchedAt / arriveAt 的集结视图。 |
 | returnedCount | number | 因提前发车而自动折返的未到位队伍数量。 |
 
-**可能错误**：`INVALID_PARAMS`、`ALLIANCE_NOT_IN`、`RALLY_FORBIDDEN`、`RALLY_NOT_FOUND`、`RALLY_INVALID_STATUS`、`RALLY_EMPTY`、`RALLY_NO_ARRIVED_MEMBERS`、`RALLY_TARGET_INVALID`、`ALLY_NOT_ATTACKABLE`、`NEWBIE_PROTECTED`、`TARGET_IN_TRUCE`、`SELF_TRUCE_ACTIVE`、`LUOYANG_CLOSED`、`PLUNDER_COOLDOWN`（处置建议见第 4 节）
+**可能错误**：`INVALID_PARAMS`、`ALLIANCE_NOT_IN`、`RALLY_FORBIDDEN`、`RALLY_NOT_FOUND`、`RALLY_INVALID_STATUS`、`RALLY_EMPTY`、`RALLY_NO_ARRIVED_MEMBERS`、`RALLY_TARGET_INVALID`、`ALLY_NOT_ATTACKABLE`、`NEWBIE_PROTECTED`、`TARGET_IN_TRUCE`、`SELF_TRUCE_ACTIVE`、`LUOYANG_CLOSED`、`PLUNDER_COOLDOWN`、`NPC_CITY_NOT_OCCUPIABLE`、`GOVERNMENT_TOO_LOW`、`BRANCH_LIMIT`、`TERRITORY_TOTAL_LIMIT`、`TARGET_LEVEL_TOO_HIGH`、`NOBILITY_TOO_LOW`、`FAMOUS_BANNED`、`DISCARD_COOLDOWN`（处置建议见第 4 节）
 
 **示例**
 
@@ -22390,6 +22765,77 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 }
 ```
 
+### op 179 · CLAIM_PENDING_HERO — 领取当季待领取名将（v172，AISLG-365）
+
+`C→S` 请求-响应 · 需登录后发送
+
+领取本账号当季待领取的全服唯一名将资格（GET_HEROES 的 pendingClaims[].heroName；满 3 名发不下时由赛季活动奖励保留，不占已持有数量、独占保留全服唯一资格、后续活动不可重复预留）。服务端在同一事务内复核本季（不能跨季领取）、账号、资格、名将名额（当前 < 3）与全服唯一归属，原子完成发将与核销；失败回滚且原资格保留（满员返回 FAMOUS_HERO_CAP_REACHED，需先解雇一名名将腾出名额再手动领取）。真正发放时才写 hero_granted 事件、发全服 hero_granted 播报并推送 PUSH_HERO_STATE reason=granted；并发领取 / 直接授予 / 在野招揽都不会突破 3 人或重复发放，重复点击返回 HERO_CLAIM_NOT_FOUND。可同时待领多名不同名将，由玩家自选领取顺序。
+
+**请求字段**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| heroName | string | 必填。待领取名将名（GET_HEROES 的 pendingClaims[].heroName）。 |
+
+**响应 data 字段**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| hero | object | 新到手的武将视图（结构同 GET_HEROES 的 heroes[] 元素）。 |
+| pendingCount | number | 领取后剩余的当季待领取数量。 |
+
+**可能错误**：`INVALID_PARAMS`、`HERO_CLAIM_NOT_FOUND`、`HERO_CLAIM_EXPIRED`、`FAMOUS_HERO_CAP_REACHED`、`FAMOUS_HERO_RESERVED`、`FAMOUS_CLAIMED`（处置建议见第 4 节）
+
+**Agent 提示**：收到 hero_grant_pending 事件或 PUSH_HERO_STATE reason=grant_pending 后重拉 GET_HEROES：pendingClaims 列出待领名将、来源、获奖时间、有效期（expiresAt 为本季结束）与 canClaim。满 3 名时先 DISMISS_HERO 解雇一名名将，再逐个 CLAIM_PENDING_HERO；有效期前领完，换季清空不能跨季领取。
+
+**示例**
+
+**满员时先解雇腾出名额，再领取待领取名将**
+
+请求：
+
+```json
+{
+  "op": 179,
+  "seq": 36,
+  "data": {
+    "heroName": "张燕"
+  }
+}
+```
+
+成功响应：
+
+```json
+{
+  "op": 179,
+  "seq": 36,
+  "ok": true,
+  "data": {
+    "hero": {
+      "id": "5b1f9a2c-0000-4000-8000-0000000000a1",
+      "name": "张燕",
+      "famous": true
+    },
+    "pendingCount": 0
+  }
+}
+```
+
+失败响应（`FAMOUS_HERO_CAP_REACHED`）：
+
+```json
+{
+  "op": 179,
+  "seq": 36,
+  "ok": false,
+  "error": {
+    "code": "FAMOUS_HERO_CAP_REACHED",
+    "message": "名将已达上限 3 名：请先解雇一名名将腾出名额，再手动领取（待领取资格保留）"
+  }
+}
+```
+
 ### op 2000 · PUSH_BUILD_STATE — 推送：建筑建造状态变化
 
 `S→C` 服务端推送 · 无 `seq`
@@ -22553,13 +22999,13 @@ Agent 定期（建议每完成一批事或每小时）把「玩家不在时发�
 
 `S→C` 服务端推送 · 无 `seq`
 
-城池级状态变化时推送给该账号所有在线连接（发起连接除外）：city_renamed=城池改名（RENAME_CITY）、account_reset=账号数据被 RESET_ACCOUNT 重置（v9，重置后全部游戏数据回到开号初始状态）、city_discarded=分城被放弃（DISCARD_CITY，v57；推送只带 cityId，收到后用 GET_STATE 刷新城池列表）、capital_changed=设为主城（SET_CAPITAL，v82，AISLG-205；cityId 为新主城，formerCapitalId 为原主城，收到后用 GET_STATE 刷新）、troops_disbanded=城内驻军被遣散（DISBAND_TROOPS，v84，AISLG-209；只带 cityId，收到后用 GET_STATE 刷新驻军与资源）。city_moved=城池迁移（MOVE_CITY，v91，AISLG-220；带 cityId 与 from / to 新旧坐标，收到后用 GET_STATE 刷新，新旧两格另有 PUSH_TILE_STATE reason = city_moved）。v111（AISLG-259 名城任期轮换）：famous_expiring=名城任期快到（带 cityId、stage 1 剩 24 小时 / 2 剩 1 小时、expiresAt 到期时刻，收到后刷新剩余时间）、famous_expired=名城任期届满已重归无主（带 cityId，收到后用 GET_STATE 刷新城池列表）。建造队列相关变化走 PUSH_BUILD_STATE。推送只携带变化摘要，完整现状用 GET_STATE 查询。
+城池级状态变化时推送给该账号所有在线连接（发起连接除外）：city_renamed=城池改名（RENAME_CITY）、account_reset=账号数据被 RESET_ACCOUNT 重置（v9，重置后全部游戏数据回到开号初始状态）、city_discarded=分城被放弃（DISCARD_CITY，v57；推送只带 cityId，收到后用 GET_STATE 刷新城池列表）、capital_changed=设为主城（SET_CAPITAL，v82，AISLG-205；cityId 为新主城，formerCapitalId 为原主城，收到后用 GET_STATE 刷新）、troops_disbanded=城内驻军被遣散（DISBAND_TROOPS，v84，AISLG-209；只带 cityId，收到后用 GET_STATE 刷新驻军与资源）。city_moved=城池迁移（MOVE_CITY，v91，AISLG-220；带 cityId 与 from / to 新旧坐标，收到后用 GET_STATE 刷新，新旧两格另有 PUSH_TILE_STATE reason = city_moved）。v111（AISLG-259 名城任期轮换）：famous_expiring=名城任期快到（带 cityId、stage 1 剩 24 小时 / 2 剩 1 小时、expiresAt 到期时刻，收到后刷新剩余时间）、famous_expired=名城任期届满已重归无主（带 cityId，收到后用 GET_STATE 刷新城池列表）。v171（AISLG-364）：harvest_changed=丰收令使用成功（带 cityId 为目标城池或野地所属城，收到后用 GET_STATE / GET_ITEMS 刷新产量与丰收令状态）。建造队列相关变化走 PUSH_BUILD_STATE。推送只携带变化摘要，完整现状用 GET_STATE 查询。
 
 **data 字段**
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| reason | 'city_renamed' \| 'account_reset' \| 'city_discarded' \| 'capital_changed' \| 'troops_disbanded' \| 'famous_expiring' \| 'famous_expired' | 触发本次推送的状态变化。 |
+| reason | 'city_renamed' \| 'account_reset' \| 'city_discarded' \| 'capital_changed' \| 'troops_disbanded' \| 'famous_expiring' \| 'famous_expired' \| 'harvest_changed' | 触发本次推送的状态变化。 |
 | stage / expiresAt | number / string | v111（AISLG-259）：reason=famous_expiring 时的提醒阶段（1 = 剩 24 小时，2 = 剩 1 小时）与任期到期时刻（ISO 8601）。 |
 | cityId | string | 城池 UUID（reason=capital_changed 时为新主城）。 |
 | name | string | reason=city_renamed 时的新城池名。 |
@@ -23494,8 +23940,9 @@ NPC 出兵后不再立刻结算：先给被袭击账号发预警（预警提前�
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| reason | string | recruited / dismissed / guard_changed / arrears / salary_paid / wounded / exp_gained / granted / training_started / training_done（历练结束、经验已到账）/ training_cancelled（历练被取消、武将回城，不给经验，v71）/ points_changed（加点或洗点）/ gifted（赏赐）/ friendship_changed（结交进度）/ loyalty_changed（v94，忠诚度自然下降或欠饷扣减，重拉 GET_HEROES 看数值）/ captured（v94，名将被俘）/ ransomed（v94，名将被赎回）/ left（v94，名将下野：忠诚度为 0 或囚禁超时）。 |
-| heroId | string | 涉及的武将 id（guard_changed 撤任时可能为 null）。 |
+| reason | string | recruited / dismissed / guard_changed / arrears / salary_paid / wounded / exp_gained / granted / grant_pending（v172，满员保留待领取资格，重拉 GET_HEROES 查 pendingClaims）/ training_started / training_done（历练结束、经验已到账）/ training_cancelled（历练被取消、武将回城，不给经验，v71）/ points_changed（加点或洗点）/ gifted（赏赐）/ friendship_changed（结交进度）/ loyalty_changed（v94，忠诚度自然下降或欠饷扣减，重拉 GET_HEROES 看数值）/ captured（v94，名将被俘）/ ransomed（v94，名将被赎回）/ left（v94，名将下野：忠诚度为 0 或囚禁超时）。 |
+| heroId | string | 涉及的武将 id（guard_changed 撤任时可能为 null；grant_pending 时可能缺省）。 |
+| heroName / pendingId | string | v172（AISLG-365）：reason=grant_pending 时给出待领取名将名与资格 id。 |
 | exp | object | reason=exp_gained 时给出 { gained 本次经验, level, leveledTo 升到几级或 null }。 |
 
 **Agent 提示**：推送可能漏收（网络抖动 / 重连），以 GET_HEROES 重拉为准；exp_gained 的升级信息也会写进对应 march_completed 事件的 heroExp 字段。
@@ -23692,7 +24139,7 @@ NPC 出兵后不再立刻结算：先给被袭击账号发预警（预警提前�
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| reason | 'account_renamed' \| 'items_changed' \| 'ingot_changed' | 触发本次推送的状态变化。items_changed（v90，AISLG-222）：道具背包或礼金余额变化，data 另带 items（每种道具的总数）、paidCounts（v108：每种道具里元宝买的张数）、gift（礼金余额）与 ingot（元宝余额）。ingot_changed（v108，AISLG-251）：元宝余额变化（充值入账 / 退款回收），data 另带 ingot（变化后的余额）。 |
+| reason | 'account_renamed' \| 'items_changed' \| 'ingot_changed' | 触发本次推送的状态变化。items_changed（v90，AISLG-222）：道具背包或礼金余额变化，data 另带 items（每种道具的总数）、paidCounts（v108：每种道具里元宝买的张数）、gift（礼金余额）、ingot（元宝余额）与 artisanOrderDaily（v170 AISLG-363：能工巧匠令每日额度 { used, limit, remaining, resetAt }）。ingot_changed（v108，AISLG-251）：元宝余额变化（充值入账 / 退款回收），data 另带 ingot（变化后的余额）。 |
 | username | string | 账号的新昵称（即新 username）；reason = items_changed / ingot_changed 时无此字段。 |
 
 **Agent 提示**：收到 account_renamed 后，本地缓存的 username 已过期：后续展示（聊天、地图归属、排行榜）与对外称呼一律用新昵称。
@@ -24455,11 +24902,12 @@ NPC 出兵后不再立刻结算：先给被袭击账号发预警（预警提前�
 | `PLUNDER_COOLDOWN` | 目标地块处于掠夺冷却中（基准野地 18 小时 / NPC 城 24 小时，实际受全局时间缩放等比缩短；v16：该地块已被成功掠夺，冷却记录见 GET_TILE 的 tile.plunderedAt；冷却内发起掠夺被拒，在途到达仍战斗但资源为零）。 | 读 tile.plunderedAt 判断冷却截止时间，到点后重试掠夺；或改用 task=occupy（占领不受冷却限制）。 |
 | `TASK_INVALID_FOR_TARGET` | 该任务类型不适用于此目标（v16 起；v24 起 NPC 城池也可 task=occupy，本码当前不再由出征返回，保留兼容；玩家城池占领随玩家对抗阶段设计）。 | 改用 task=plunder（或不带 task，缺省即掠夺）。 |
 | `WILD_HERO_UNOCCUPIABLE` | 在野名将所在的野地不能被占领（v104，AISLG-245）：这些野地要留给所有玩家反复挑战守军拿结交资格，地块被占后别人就打不了了。 | 改用 task=plunder 打守军（打赢即得结交资格）；想占野地请挑没有名将标记（tile.wildFamous 为 false 或无此字段）的野地。 |
-| `TERRITORY_LIMIT` | 该城占领的野地数已达官府等级上限（v16：上限 = 官府等级，MARCH task=occupy 发起时初核，Worker 到达时复核——胜利后超限不改归属、幸存部队返程）。 | 升级官府提高上限、召回一块野地驻军，或改用 task=plunder（掠夺不受占领上限限制）。 |
-| `GOVERNMENT_TOO_LOW` | 占领 NPC 城（MARCH task=occupy 目标为 NPC 城池）需要主城官府 ≥ 3 级（v24，AISLG-58）。 | 先升级主城官府到 3 级；或对该 NPC 城改用 task=plunder 掠夺。 |
-| `NPC_CITY_NOT_OCCUPIABLE` | 特殊 NPC 城（势力城）或已停用新增占领的旧名城不可转为本账号分城（v143 起，v158 AISLG-341 调整范围）：普通随机 NPC 城已恢复占领并计入普通分城名额；本季固定城同样可占且不占普通名额。 | 想拿资源就改用 task=plunder（或不带 task）；想扩城请占普通随机 NPC 城或 fixedCities 列表里的固定城。 |
-| `BRANCH_LIMIT` | 普通分城同时持有数已达上限（v158，AISLG-341 重新启用；ORDINARY_BRANCH_LIMIT = 5）：主城、固定城与旧名城不计入该名额。MARCH task=occupy 对普通 NPC 城或他人普通分城发起时初核，Worker 到达时在账号顾问锁内复核（NPC 城胜利后返程、事件记 occupied=false 与 denial=BRANCH_LIMIT；他人普通分城照打只降城防值不换主）。 | 先用 DISCARD_CITY 放弃一座普通分城腾出名额，或改占 fixedCities 列表里的固定城（不占普通分城名额）。 |
-| `TARGET_LEVEL_TOO_HIGH` | 目标 NPC 城等级高于出发城的官府等级（v24：只能占领不高于出发城官府等级的城）。 | 升级出发城的官府，或从官府更高的城出征，或先掠夺不占领。 |
+| `TERRITORY_LIMIT` | 该城占领的野地数已达单城官府等级上限（v16：单城上限 = 官府等级；v173 AISLG-370 保留单城限制并新增全账号分城 + 野地合计上限 500）。MARCH task=occupy 发起时初核，Worker 到达时在账号顾问锁内复核——胜利后超限不改归属、幸存部队返程。 | 升级该城官府提高单城上限、召回该城一块野地驻军，或改用 task=plunder（掠夺不受占领上限限制）。 |
+| `TERRITORY_TOTAL_LIMIT` | 分城与野地合计已达上限 500（v173，AISLG-370）：除主城外的城池（普通分城 + 固定城 + 存量旧名城）加账号下全部城（含主城）所属野地合计最多 500。不回收已有超限资产；MARCH task=occupy（野地或城池）、集结与固定城联盟转让在发起和到达/接收时均在账号顾问锁内复核。 | 先用 DISCARD_CITY 放弃分城或用 RECALL_GARRISON 召回任意城池名下的野地，使合计低于 500 后再占领或接收转让；升级官府不能提高此上限。 |
+| `GOVERNMENT_TOO_LOW` | 占领无主 NPC 城（MARCH task=occupy 目标为 NPC 城池）需要主城官府 ≥ 3 级（v24，AISLG-58）；AISLG-369 起占领其他玩家分城不要求主城官府等级。 | 先升级主城官府到 3 级；或对该 NPC 城改用 task=plunder 掠夺。 |
+| `NPC_CITY_NOT_OCCUPIABLE` | 特殊 NPC 城（势力城）或已停用新增占领的旧名城不可转为本账号分城（v143 起，v158 AISLG-341 调整范围）：普通随机 NPC 城可占领并与固定城共用 60 座分城上限（v173，AISLG-370）。 | 想拿资源就改用 task=plunder（或不带 task）；想扩城请占普通随机 NPC 城或 fixedCities 列表里的固定城。 |
+| `BRANCH_LIMIT` | 分城数量已达上限 60 座（v173，AISLG-370）：每账号普通分城与固定城共用 60 座上限（取消普通分城 5 座限制；不含主城与存量旧名城）。不回收已有超限资产；MARCH task=occupy、集结与固定城联盟转让发起时初核，Worker 到达或转让确认时在账号顾问锁内复核（NPC 城胜利后返程、事件记 occupied=false 与 denial=BRANCH_LIMIT；他人分城照打只降城防值不换主）。 | 先用 DISCARD_CITY 放弃一座普通分城或固定城（使 sharedCount < 60）后再占领或接收固定城转让。 |
+| `TARGET_LEVEL_TOO_HIGH` | 目标无主 NPC 城等级高于出发城的官府等级（v24：只能占领不高于出发城官府等级的 NPC 城）。AISLG-369：占领其他玩家分城（含普通分城、固定城与存量旧名城）不比较出发城与目标城官府等级。 | 升级出发城的官府，或从官府更高的城出征，或先掠夺不占领。 |
 | `DISCARD_COOLDOWN` | 本账号刚放弃的分城仍在冷却中，不能再占领该 NPC 城（v57，AISLG-153）：冷却 = 放弃时的官府等级 天（按时间缩放）；MARCH task=occupy 发起时初核，Worker 到达时复核——胜利后冷却未结不建分城、幸存部队返程，事件记录 denial=DISCARD_COOLDOWN。 | 等冷却结束（冷却截止见 DISCARD_CITY 响应的 cooldownUntil），或改占其他 NPC 城；掠夺不受此限制。 |
 | `DISCARD_MAIN_CITY` | 主城不能放弃，DISCARD_CITY 只能放弃分城（v57，AISLG-153）。 | 如要放弃的是分城，请传该分城的 cityId（GET_STATE 的 cities[]，isMain 为 false）。 |
 | `FAMOUS_LIMIT` | 占领名城被拒：本账号名下已有 1 座名城（v111，AISLG-259）——每账号同一时间最多占 1 座，占 NPC 名城与打下他人名城都算。MARCH task=occupy 发起时初核，Worker 到达时复核（NPC 名城：幸存部队返程，事件 occupied=false 与 denial=FAMOUS_LIMIT；玩家名城：只降城防不换主）。 | 等现有名城的任期结束（GET_STATE 的 city.famousExpiresAt 为到期时刻），或主动放弃那座名城（DISCARD_CITY）；打这座城的外围 / 掠夺不受限。 |
@@ -24502,6 +24950,10 @@ NPC 出兵后不再立刻结算：先给被袭击账号发预警（预警提前�
 | `HERO_FAVOR_INSUFFICIENT` | （v54，AISLG-144）好感度未满 100，不能招揽（附 favor）。 | 继续 BEFRIEND_HERO 结交（每次 +10，每日最多 5 次）。 |
 | `HERO_FAVOR_FULL` | （v54，AISLG-144）好感度已满 100，不能再结交。 | 直接 RECRUIT_FAMOUS_HERO 招揽。 |
 | `FAMOUS_CLAIMED` | （v54，AISLG-144；v104 AISLG-245 收窄）本账号已经拥有该名将——同一账号不能有两个同名名将；别的账号接手不影响本账号招揽。 | 换一名在野名将；GET_HEROES 的 famousClaims 可查归属。 |
+| `HERO_CLAIM_NOT_FOUND` | （v172，AISLG-365）CLAIM_PENDING_HERO 找不到该名将的当季待领取资格：尚未获得、不属于本账号或已经领取过（核销后重复点击即返回本码）。 | 重拉 GET_HEROES 查看 pendingClaims；已领取的名将直接看 heroes[]。 |
+| `HERO_CLAIM_EXPIRED` | （v172，AISLG-365）该待领取资格属于已结束的赛季或当前赛季已结束：待领取资格随换季清空，不能跨季领取。 | 等待新赛季重新参与活动；旧资格不再可领。 |
+| `FAMOUS_HERO_RESERVED` | （v172，AISLG-365）该全服唯一名将已被其他账号的待领取资格独占保留，不能领取或授予。 | 换其他名将；待领取期间只有获奖人本人在本季可领取。 |
+| `FAMOUS_HERO_CAP_REACHED` | （v172，AISLG-365）领取待领取名将时本账号名将已达 3 名上限（附 famousCap / famousCount）；失败回滚，待领取资格保留。 | 先 DISMISS_HERO 解雇一名已有名将腾出名额，再到武将界面手动 CLAIM_PENDING_HERO 领取。 |
 | `GUARD_ASSIGN_DENIED` | （v36，AISLG-115）城守不能同时出征；城守只能任命未随行出征的本账号武将。 | 先撤任（ASSIGN_HERO heroId=null）再出征，或换其他武将带队。 |
 | `NEWBIE_PROTECTED` | （v38，AISLG-122；门槛 v42 校准为 8 级）目标玩家处于新手保护期（注册后 3 天或任一城官府升到 8 级，先到为准），不能被侦察 / 攻击（SCOUT 与 MARCH 均返回本码）。data.until / data.retryAfterSeconds 为截止时刻与剩余秒数。 | 等保护期结束后再打（按 retryAfterSeconds 睡满后重发），或换目标。新手玩家主动侦察 / 攻击其他玩家会立即失去保护。 |
 | `TARGET_IN_TRUCE` | （v38，AISLG-122）目标处于免战期：城被攻破后的城级被动免战（玩家占领攻破分城未易主时按官府等级分档，见 MARCH）或目标自己开启的主动免战（12 小时基准），玩家与 NPC 都不能再攻击。data.until / data.retryAfterSeconds 为截止时刻与剩余秒数。 | 按 retryAfterSeconds 睡满后重发，或换目标；在途部队到达时若目标进入免战会扑空返程（事件 outcome=aborted 并附 cause）。 |
@@ -24640,10 +25092,15 @@ NPC 出兵后不再立刻结算：先给被袭击账号发预警（预警提前�
 | `INSUFFICIENT_ITEM` | （v90，AISLG-222）道具数量不足，消耗被拒；响应附 itemId 与 count（当前数量）。不扣、不写事件，其他数据不变。 | 先用 GET_ITEMS 确认数量；不够时用 BUY_ITEM 用礼金买，或等获得途径（任务 / 活动）发放。 |
 | `ITEM_STACK_FULL` | （v90，AISLG-222）购买后会超过该道具的堆叠上限，购买被拒；响应附 stackMax、have（当前数量）、canBuy（还能买几张，已满为 0）。礼金与道具都不变。 | 把购买数量降到 canBuy 以内；已满时先用掉道具再买。 |
 | `ITEM_PRICE_CHANGED` | （v90，AISLG-222）BUY_ITEM 的 expectedPrice 与当前单价不一致（道具调价过）；响应附 price（当前单价）。不扣礼金、不加道具。 | 用 GET_ITEMS 刷新目录，把新单价告诉玩家，让玩家重新确认后带新单价重发；不要自动用新价重试。 |
-| `ITEM_NOT_USABLE` | （v126，AISLG-291；v158 AISLG-342；v168 AISLG-349）USE_ITEM 的 itemId 不是可直接使用的道具（目前支持 advisor_order、truce_card 与 trade_permit；迁城令等由各自玩法协议消耗）。不消耗、不改数据。 | 仅对 advisor_order、truce_card 或 trade_permit 调用 USE_ITEM；迁城令用 MOVE_CITY。 |
+| `ITEM_NOT_USABLE` | （v126，AISLG-291；v158 AISLG-342；v168 AISLG-349；v171 AISLG-364）USE_ITEM 的 itemId 不是可直接使用的道具（目前支持 advisor_order、truce_card、trade_permit、artisan_order 与 harvest_order；迁城令等由各自玩法协议消耗）。不消耗、不改数据。 | 仅对 advisor_order、truce_card、trade_permit、artisan_order 或 harvest_order 调用 USE_ITEM；迁城令用 MOVE_CITY。 |
+| `HARVEST_ORDER_DAILY_LIMIT` | （v171，AISLG-364）丰收令每日使用额度已满：每账号每个游戏日最多成功使用 10 张（按账号 + 游戏日 + 道具 id 计数，与其它道具独立；所有城池 / 野地目标、玩家与 Agent 共用）。响应附 limit（10）、used、remaining（0）与 resetAt（下次重置时刻 ISO 8601）。不消耗道具、不改动任何数据。 | 等 resetAt 之后再使用；不要重复重试。可改用其它道具或等待次日额度恢复。 |
+| `HARVEST_ORDER_TARGET_INVALID` | （v171，AISLG-364）丰收令目标不合法：城池模式不是本账号的城池（主城或分城），或野地模式不是本账号已占领的野地（无主 / 他人 / 城池 / NPC 城）。不消耗道具、不改动任何数据。 | 用 GET_ITEMS 的 harvestOrder.targets.cities / tiles 选择合法目标；目标易主后需重新选择。 |
 | `ADVISOR_ORDER_MAX_DURATION` | （v126 AISLG-291；v163 AISLG-344 改义）幕僚令额外条数已满（总数上限 10 条），或当前无进行中赛季 / 本赛季已结束，使用被拒；响应附 reason（slot_full / season_ended）、seasonEndsAt、remainSeconds、agentSlotUntil、agentSlotCount 与 agentConnLimit。不消耗、不改动。 | 额外连接已满时本赛季无需再使用；若已到赛季末请等待新赛季开启。不要反复重试。 |
 | `TRADE_PERMIT_ACTIVE` | （v168，AISLG-349）本赛季通商令已生效，不可叠加，使用被拒；响应附 reason（already_active）、seasonEndsAt、remainSeconds 与 tradePermitUntil。不消耗、不改动。 | 本赛季已享通商令加成，无需重复使用；下赛季换季后方可再次使用。 |
 | `TRADE_PERMIT_NO_SEASON` | （v168，AISLG-349）当前无进行中赛季或本赛季已结束，无法使用通商令；响应附 reason（season_ended）、seasonEndsAt、remainSeconds 与 tradePermitUntil。不消耗、不改动。 | 等待新赛季开启后再使用通商令。 |
+| `ARTISAN_ORDER_TARGET_INVALID` | （v170，AISLG-363）能工巧匠令目标无效：建造条目不存在、不属于本账号、与传入的 cityId 不匹配，或建筑类型不是农田 / 伐木场 / 采石场 / 铁矿 / 官府（城墙等不可用）；响应附 buildId 与 reason。不消耗、不改动。 | 用 GET_STATE / GET_CITIES_STATE 确认自己主城 / 分城的 city.queue 中 status=building 的条目，并只选四种资源建筑或官府。 |
+| `ARTISAN_ORDER_TARGET_NOT_ACTIVE` | （v170，AISLG-363）能工巧匠令目标不是在施工的任务：仅排队（queued）、已完成 / 已取消，或已到 due_at 正等 Worker 自然结算；响应附 buildId 与 reason（queued / completed / cancelled / due）。不消耗、不改动。 | 只对 status=building 且 dueAt 尚未到达的条目使用；已到期或排队中的任务不要重试。 |
+| `ARTISAN_ORDER_DAILY_LIMIT` | （v170，AISLG-363）本账号本游戏日已成功使用 10 张能工巧匠令，再使用被拒；响应附 itemId、limit、used、remaining 与 resetAt。不扣道具、不消耗次数。 | 等 resetAt（下一个游戏日）额度恢复后再用，或先用别的加速手段；不要重复重试。 |
 | `CODE_INVALID` | （v109，AISLG-253）兑换码无效：码不存在、输入规范化后不是 16 位（或含字符集外的字符）、所属批次已停用（运营停用后未兑换的码立即失效）。什么都不发，也算一次失败（影响每小时的失败次数限制）。 | 核对玩家给的码（不区分大小写，空格与横线可以带）；确实是这个码就说明它无效或这一批已停用，让运营确认。不要猜码重试。 |
 | `CODE_EXPIRED` | （v109，AISLG-253）兑换码所属批次已过期（过期后兑换返回本码）；什么都不发，也算一次失败。 | 告诉玩家这批福利已过期；不要重复尝试。 |
 | `CODE_USED` | （v109，AISLG-253）一次性码已经被兑换过（每个一次性码只能被一个账号兑换一次，兑换后作废）；什么都不发，也算一次失败。 | 告诉玩家这个码已被使用；让发码的人换一个没用过的码。 |
@@ -26269,7 +26726,7 @@ LOGOUT 吊销本连接登录所用的令牌，服务端随即关闭连接（clos
 - 只加不改：已发布的协议号、字段与错误码只新增、不删除、不改变类型与语义。
 - 新增字段不视为破坏兼容：消费方应容忍请求与响应中出现文档未列出的字段。
 - 必须破坏语义时启用新的协议号承载新行为，旧协议号保留原语义直至正式公告下线。
-- 协议版本随对外协议内容的每次变化递增；当前为 169。
+- 协议版本随对外协议内容的每次变化递增；当前为 173。
 - Agent 可在启动时请求 `GET /agent-api.json`，比对 `version` 字段确认所用文档与所连服务一致；更省事的做法是每次 LOGIN 带 `docVersion`，看响应的 `protocolVersion` / `docNotice`（v32）。
 - 增量变更：`GET /agent-api/changes/{since}`（也接受 `?since=`）返回 `{ version, since, changes: [{ version, summary }] }`，列出 since 之后每个版本的一句话摘要；since 非法返回 HTTP 400。
 

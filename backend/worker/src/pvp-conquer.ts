@@ -28,7 +28,7 @@ import { towerStats } from '../../common/src/building-effects';
 import { loadFamousName } from '../../common/src/famous-effects-db';
 import { famousTowerPercent, famousWallExtraPercent } from '../../common/src/famous-effects';
 import { loadBuildingLevels } from '../../common/src/production';
-import { checkOccupyNpcCity } from '../../common/src/branch-city';
+import { checkOccupyPlayerBranch } from '../../common/src/branch-city';
 import { loadBranchStandingForOccupy } from '../../common/src/branch-city-db';
 import { famousTenureMs } from '../../common/src/famous-tenure';
 import { loadFamousTenureState } from '../../common/src/famous-tenure-db';
@@ -295,19 +295,18 @@ export async function resolvePvpConquestArrival(
   // 到达复核攻方名额（发起后可能经他城占领 / 失守变化）：名额没了照打、只降城防值
   const fromLevels = await loadBuildingLevels(client, march.from_city_id);
   const targetLevel = levels.government;
-  // v143（AISLG-316）：固定城不走旧名城限制，也不再有分城数量上限
+  // AISLG-370：固定城与普通分城共用 60 座上限，所有非主城占领受 500 合计上限约束；均在账号顾问锁内复核。
   const fixed = (await loadFixedCityByCityId(client, city.id)) !== null;
-  const ordinary = !fixed && city.famous_name === null;
-  const standing = await loadBranchStandingForOccupy(client, march.account_id, ordinary);
+  const isSharedBranch = fixed || city.famous_name === null;
+  const standing = await loadBranchStandingForOccupy(client, march.account_id, true);
   // v111（AISLG-259）：目标是旧名城时另核「每账号最多 1 座」与「到期封禁 48 小时」（发起后可能已占 / 刚被封）
   const famousTenure = !fixed && city.famous_name
     ? await loadFamousTenureState(client, march.account_id, city.famous_name, now)
     : undefined;
-  const denial = checkOccupyNpcCity({
-    mainGovernment: standing.mainGovernment,
-    fromGovernment: fromLevels.government,
-    targetLevel,
-    ordinaryCount: ordinary ? standing.ordinaryCount : undefined,
+  // AISLG-369 / AISLG-370：玩家分城不比较官府等级、不要求主城官府 ≥ 3，复核 60 分城共用上限、500 合计上限与旧名城资格
+  const denial = checkOccupyPlayerBranch({
+    sharedBranchCount: isSharedBranch ? standing.sharedBranchCount : undefined,
+    totalHoldingCount: standing.totalHoldingCount,
     famous: famousTenure,
     now,
   });
